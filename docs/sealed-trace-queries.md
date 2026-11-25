@@ -18,8 +18,9 @@ The detached report retains snapshot/policy digests, view time, integrity, signe
 trust, authorized missing-blob count, producer content-capture declaration and
 unsealed overlay count. Target mode is the producer's recorded declaration;
 `live` alone does not prove a provider call, and synthetic tests use `mocked`.
-Only blobs can be withheld under AEF; the recording query
-does not open their contents. The existing AEF SEC-6 verifier enforces known
+Only blobs can be withheld under AEF. The owned snapshot and verifier may copy
+and hash source files within the capture budget; this query does not preview,
+decode or expose blob contents. The existing AEF SEC-6 verifier enforces known
 content attributes when capture is off. Producer-controlled arbitrary fields are
 not certified as free of secrets; this query is not a content scrubber.
 
