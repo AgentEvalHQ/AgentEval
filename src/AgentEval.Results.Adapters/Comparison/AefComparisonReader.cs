@@ -24,6 +24,8 @@ public sealed record AefComparisonRun(
 
     /// <summary>Exact selected result links and recorded trial counts; benchmark summary observations may have no result ID.</summary>
     public IReadOnlyDictionary<string, AefComparisonObservation> Observations { get; init; } = new Dictionary<string, AefComparisonObservation>();
+    /// <summary>Directly linked repeat samples and producer-reported intervals, read from the same verified snapshot.</summary>
+    public IReadOnlyDictionary<string, AefComparisonTrialPopulation> TrialPopulations { get; init; } = new Dictionary<string, AefComparisonTrialPopulation>();
 
     /// <summary>Compares recorded scenario facts and the numeric meaning of each selected metric.</summary>
     public RunComparison CompareTo(AefComparisonRun candidate, bool strict = false)
@@ -42,7 +44,19 @@ public sealed record AefComparisonRun(
                     left is null ? null : JsonSerializer.Serialize(left),
                     right is null ? null : JsonSerializer.Serialize(right),
                     "A score delta requires the same recorded metric identity, kind, direction, scale and unit.");
-                return s with { Axes = [.. s.Axes, axis] };
+                var axes = new List<ComparabilityAxis>(s.Axes) { axis };
+                var aRepeated = Observations.GetValueOrDefault(s.ScenarioId)?.Trials is not null;
+                var bRepeated = candidate.Observations.GetValueOrDefault(s.ScenarioId)?.Trials is not null;
+                if (aRepeated || bRepeated)
+                {
+                    var a = TrialPopulations.GetValueOrDefault(s.ScenarioId)?.ScoreAggregation;
+                    var b = candidate.TrialPopulations.GetValueOrDefault(s.ScenarioId)?.ScoreAggregation;
+                    var aggregation = a is null && b is null ? ComparabilityAxisState.Unpinned
+                        : a is not null && b is not null && a == b ? ComparabilityAxisState.Match : ComparabilityAxisState.Mismatch;
+                    axes.Add(new("trialScoreAggregation", aggregation, a, b,
+                        "Repeated score deltas require the same recorded score aggregation; an absent aggregation is not inferred from the displayed scalar."));
+                }
+                return s with { Axes = axes };
             }).ToList(),
         };
     }
@@ -103,6 +117,7 @@ public sealed partial class AefComparisonReader : IAefComparisonReader
         }
         return new(scenarios, run.Info.Integrity, run.Info.RunHash, run.Info.Status, run.Info.Imported, metrics)
         {
+            TrialPopulations = TrialPopulations(selectedLines, documents),
             Asserted = run.Info.Asserted,
             AbortReason = run.Info.AbortReason,
             Observations = selectedLines.Select((line, i) => new KeyValuePair<string, AefComparisonObservation>(scenarios[i].Id,

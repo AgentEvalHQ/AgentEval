@@ -42,6 +42,9 @@ public sealed class AefBenchmarkComparisonTests : IDisposable
         Assert.Equal("failed", (string?)probe["state"]);
         Assert.Null(probe["ext"]?["agenteval.comparison"]);
         Assert.Equal(expectedScore, (double?)AefTestRuns.Document(directory, "summary.json")["ext"]!["agenteval.bench"]!["score"]);
+        var population = Assert.Single(new AefComparisonReader().Read(directory).TrialPopulations).Value;
+        Assert.Equal("benchmark-summary", population.Source); Assert.Empty(population.Trials);
+        Assert.Null(population.ReportedInterval); // EvalScore.Confidence=.7 is judge confidence, not a confidence interval.
         Assert.Equal(AefOutcome.Intact, AefRunVerifier.Verify(directory).Outcome);
         if (AefTestRuns.ReferenceVerify(directory) is { } reference)
             Assert.Equal("intact", (string?)reference["outcome"]);
@@ -227,6 +230,28 @@ public sealed class AefBenchmarkComparisonTests : IDisposable
         var scenario = Assert.Single(new AefComparisonReader().Read(directory).Scenarios);
         Assert.Equal("owasp-smoke", scenario.Id);
         Assert.Equal("Original benchmark — title", scenario.Name);
+    }
+
+    [Theory]
+    [InlineData("scalar")]
+    [InlineData("missing-level")]
+    [InlineData("inverted")]
+    [InlineData("level-one")]
+    [InlineData("method-number")]
+    [InlineData("uncertainty-string")]
+    public void Read_ResealedBenchmarkInterval_RefusesMalformedExtensionWithoutAnUncheckedRead(string shape)
+    {
+        var directory = Write(Result()); var summary = AefTestRuns.Document(directory, "summary.json");
+        var interval = new JsonObject { ["low"] = .2, ["high"] = .9, ["level"] = .95 };
+        if (shape == "missing-level") interval.Remove("level");
+        if (shape == "inverted") interval["low"] = .95;
+        if (shape == "level-one") interval["level"] = 1;
+        if (shape == "method-number") interval["method"] = 4;
+        summary["ext"]!["agenteval.bench"]!["comparison"]!["observation"]!["uncertainty"] = shape == "uncertainty-string"
+            ? JsonValue.Create("not an object") : new JsonObject { ["ci"] = shape == "scalar" ? JsonValue.Create(7) : interval };
+        File.WriteAllText(Path.Combine(directory, "summary.json"), summary.ToJsonString()); Reseal(directory);
+        Assert.Equal(AefOutcome.Intact, AefRunVerifier.Verify(directory).Outcome);
+        Assert.Contains("reported uncertainty", Assert.Throws<InvalidDataException>(() => new AefComparisonReader().Read(directory)).Message);
     }
 
     private string Write(EvalResult result, AefContentCapture capture = AefContentCapture.Off, string? name = null) =>

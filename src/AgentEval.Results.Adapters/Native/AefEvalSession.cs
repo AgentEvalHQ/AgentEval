@@ -270,7 +270,8 @@ public static partial class AefEvalWriter
             if (graders.Length > 1 && comparison is not null)
                 comparison = comparison with { InstrumentKind = AgentEval.Output.EvaluationInstrumentKind.Unknown };
             rollup = WithComparison(rollup, comparison, _options.ContentCapture, selected: true,
-                scoreAnnotator: graders.Length == 1 ? graders[0] : null);
+                scoreAnnotator: graders.Length == 1 ? graders[0] : null,
+                trialScoreAggregation: "arithmetic-mean-of-measured-trials");
             _roots.Add((_writer.AddResult(rollup).ResultId, rollup.State));
             _rolledUp.Add(caseId);
         }

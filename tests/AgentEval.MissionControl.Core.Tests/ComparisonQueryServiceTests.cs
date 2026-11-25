@@ -10,12 +10,13 @@ using AgentEval.Output;
 using AgentEval.Results.Adapters.Comparison;
 using AgentEval.Results.Adapters.Native;
 using AgentEval.Results.Suites;
+using AgentEval.Results.Integrity;
 using AgentEval.Results.Writing;
 
 namespace AgentEval.MissionControl.Core.Tests;
 
 // Synthetic unit evidence, produced through the real native writer and SQLite index. No provider invocation.
-public sealed class ComparisonQueryServiceTests : IDisposable
+public sealed partial class ComparisonQueryServiceTests : IDisposable
 {
     private readonly string _temporary = Path.Combine(Path.GetTempPath(), "mc-pair-query-" + Guid.NewGuid().ToString("N"));
     private EvidenceIndexRoot Root => new("unit", Path.Combine(_temporary, "evidence"), IndexedEvidenceKind.Aef);
@@ -47,7 +48,8 @@ public sealed class ComparisonQueryServiceTests : IDisposable
         Assert.Equal("comparison-observations-unavailable", result.Code); Assert.Null(result.Data);
     }
     private (string Id, string Directory) Write(string name, bool passed = false, string[]? ids = null,
-        char policy = 'a', char stimulus = 'b', int trials = 1, bool missing = false, string? changedPolicyCase = null)
+        char policy = 'a', char stimulus = 'b', int trials = 1, bool missing = false, string? changedPolicyCase = null,
+        int? missingTrial = null, int? plannedTrials = null)
     {
         ids ??= ["case"];
         var definition = new SuiteDefinitionReader().Read(Encoding.UTF8.GetBytes(new JsonObject
@@ -61,12 +63,12 @@ public sealed class ComparisonQueryServiceTests : IDisposable
             SubjectRef = "agent:unit", SubjectVersion = "prompt:" + name, TargetMode = AefTargetMode.Mocked,
             DatasetName = "unit", DatasetBytes = "[]"u8.ToArray(), Definition = definition, ContentCapture = AefContentCapture.On,
             Comparisons = ids.ToDictionary(id => id, id => new AefEvalComparisonPolicy(Digest(id == changedPolicyCase ? 'e' : policy), Digest(stimulus), EvaluationInstrumentKind.Deterministic)),
-        }, Start, trials == 1 ? null : trials, trials == 1 ? null : 1);
+        }, Start, (plannedTrials ?? trials) == 1 ? null : plannedTrials ?? trials, (plannedTrials ?? trials) == 1 ? null : 1);
         foreach (var id in ids)
             for (var i = 0; i < trials; i++)
                 run.Add(new TestResult { TestName = "unit", Passed = passed, Score = passed ? 100 : 0 }, id, 80, null, null,
-                    missing ? new AefCaseAbsence(AefState.NotMeasured, "unit input unavailable") : null, !missing);
-        var directory = run.Complete(Start.AddSeconds(1)).Directory;
+                    missing || i == missingTrial ? new AefCaseAbsence(AefState.NotMeasured, "unit input unavailable") : null, !missing && i != missingTrial);
+        var directory = run.Complete(Start.AddSeconds(1), abortReason: plannedTrials > trials ? "unit interrupted" : null).Directory;
         var relative = Path.GetRelativePath(Root.Directory, directory).Replace('\\', '/');
         return (_index.Upsert(new AefIndexSourceReader(new SuiteIdentityReader()).Read(Root.RootId, relative, directory)).SourceId, directory);
     }
@@ -138,17 +140,22 @@ public sealed class ComparisonQueryServiceTests : IDisposable
         Assert.All(report.Cases, item => Assert.Null(item.Delta));
     }
     [Fact]
-    public void Compare_RecordedTrialsAndNotMeasuredValues_DoNotInventSamplesScoresOrConfidence()
+    public void Compare_RecordedTrialsAndNotMeasuredValues_RetainsConditionalBoundsAndHonestMissingCounts()
     {
         var left = Write("trials-left", trials: 3); var right = Write("trials-right", true, trials: 3);
         var report = Service().Compare(new(left.Id, right.Id)).Data!;
         Assert.Equal(3, report.Cases.Single().Baseline!.Provenance!.Trials);
         Assert.Equal(3, report.Cases.Single().Candidate!.Provenance!.PassedTrials);
-        Assert.Equal("not-established", report.Uncertainty);
+        Assert.Equal("conditional-intervals-available", report.Uncertainty);
+        var uncertainty = report.Cases.Single().Uncertainty!;
+        Assert.Equal(3, uncertainty.ScoreDifference.BaselineN); Assert.Equal(3, uncertainty.ScoreDifference.CandidateN);
+        Assert.True(uncertainty.ScoreDifference.Interval!.Lower < 0); // n=3 does not resolve the extreme observed delta.
+        Assert.True(uncertainty.ScoreDifference.Interval.Upper > 0);
         var missing = Write("missing", missing: true);
         var absent = Service().Compare(new(missing.Id, right.Id)).Data!;
         Assert.Null(absent.Cases.Single().Baseline!.Value); Assert.Null(absent.Cases.Single().Delta);
         Assert.Contains("case", absent.NotMeasuredScenarios);
+        Assert.Equal("repeat-count-not-recorded", absent.Cases.Single().Baseline!.Uncertainty!.ScoreMean.NotEstablishedReason);
     }
     [Fact]
     public void Compare_TamperedSelectedRunAndUnconfiguredRoot_RefuseWithoutPartialData()

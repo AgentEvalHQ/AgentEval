@@ -3,6 +3,7 @@
 // Licensed under the MIT License.
 
 using AgentEval.Indexing;
+using AgentEval.Comparison;
 using AgentEval.Output;
 using AgentEval.Results.Adapters.Comparison;
 using AgentEval.Results.Suites;
@@ -20,11 +21,13 @@ public sealed class ComparisonQueryLimits
     public long MaxCaptureBytes { get; init; } = 64L << 20;
     /// <summary>Selected observations across both runs, 1..2000.</summary>
     public int MaxObservations { get; init; } = 2000;
+    /// <summary>Directly linked trial observations across both runs, 1..20000; checked before statistical work.</summary>
+    public int MaxTrialObservations { get; init; } = 20_000;
     /// <summary>Serialized detached report bytes, 1..2 MiB.</summary>
     public int MaxResponseBytes { get; init; } = 2 << 20;
     internal void Validate()
     {
-        if (MaxCaptureBytes is < 1 or > (64L << 20) || MaxObservations is < 1 or > 2000 || MaxResponseBytes is < 1 or > (2 << 20))
+        if (MaxCaptureBytes is < 1 or > (64L << 20) || MaxObservations is < 1 or > 2000 || MaxTrialObservations is < 1 or > 20_000 || MaxResponseBytes is < 1 or > (2 << 20))
             throw new ArgumentOutOfRangeException(nameof(ComparisonQueryLimits), "Expected: comparison limits within shared ceilings. Actual: invalid limits. " +
                 "Suggestions: use documented finite limits. Because: the host cannot remove query budgets.");
     }
@@ -41,10 +44,18 @@ public sealed record ComparisonRunEvidence(string SourceId, string RunId, string
 public sealed record ComparisonSuiteCompatibility(string Policy, bool Compatible, string Reason, string Description);
 /// <summary>One recorded scalar observation; null values/metrics/trials retain their absence.</summary>
 public sealed record ComparisonCaseObservation(string Name, double? Value, bool Passed, AefComparisonMetric? Metric,
-    AefComparisonObservation? Provenance, ComparabilityFacts? Instrument, string? StimulusHash);
+    AefComparisonObservation? Provenance, ComparabilityFacts? Instrument, string? StimulusHash)
+{
+    /// <summary>Recorded census, conditional estimates and separately retained producer interval; raw trials are not returned.</summary>
+    public ComparisonObservationUncertainty? Uncertainty { get; init; }
+}
 /// <summary>One union case and its axes. Delta is absent for every case when the whole pair is incomparable.</summary>
 public sealed record VerifiedComparisonCase(string ScenarioId, string Change, ComparisonCaseObservation? Baseline,
-    ComparisonCaseObservation? Candidate, double? Delta, IReadOnlyList<ComparabilityAxis> Axes);
+    ComparisonCaseObservation? Candidate, double? Delta, IReadOnlyList<ComparabilityAxis> Axes)
+{
+    /// <summary>Conditional candidate-minus-baseline bounds, or typed reasons; whole-pair refusal withholds both differences.</summary>
+    public ComparisonCaseUncertainty? Uncertainty { get; init; }
+}
 /// <summary>A detached sealed-execution comparison; a report can be available while its comparison verdict refuses deltas.</summary>
 public sealed record VerifiedComparisonReport(ComparisonPairBinding Binding, ComparisonRunEvidence Baseline, ComparisonRunEvidence Candidate,
     ComparisonSuiteCompatibility SuiteCompatibility, bool Strict, ComparisonVerdict Verdict, IReadOnlyList<string> RefusalReasons,
@@ -54,8 +65,25 @@ public sealed record VerifiedComparisonReport(ComparisonPairBinding Binding, Com
 {
     /// <summary>Comparison uses sealed execution values; overlay-effective decisions and view time belong to evidence detail.</summary>
     public string Basis => "sealed-execution";
-    /// <summary>Point scores and recorded trial counts do not by themselves establish confidence intervals or significance.</summary>
-    public string Uncertainty => "not-established";
+    /// <summary>Conditional exact sign tests over matched selected case rollups, never over raw repeated trial ordinals.</summary>
+    public IReadOnlyList<ComparisonMatchedCaseInference> MatchedCaseInference { get; init; } = [];
+    /// <summary>Whole-pair refusal withholds every case-family test.</summary>
+    public string MatchedCaseInferenceState => Verdict != ComparisonVerdict.Comparable ? "withheld-incomparable"
+        : MatchedCaseInference.Any(g => g.PValue is not null) ? "conditional-case-tests-available" : "not-established";
+    /// <summary>Availability of conditional score-difference intervals; this is not a statistical verdict or sampling-design certification.</summary>
+    public string Uncertainty => Verdict != ComparisonVerdict.Comparable ? "withheld-incomparable"
+        : Cases.Count > 0 && Cases.All(c => c.Uncertainty?.ScoreDifference.Interval is not null) ? "conditional-intervals-available"
+        : Cases.Any(c => c.Uncertainty?.ScoreDifference.Interval is not null) ? "partial-conditional-intervals" : "not-established";
+    /// <summary>Assumptions and scope travel with the detached report; no cross-run trial pairing or family-wide claim is inferred.</summary>
+    public IReadOnlyList<string> UncertaintyAssumptions => [
+        "Mean bounds require independent bounded trial scores within each arm; passed-state bounds require independent Bernoulli trials with a common probability within each arm.",
+        "Trial intervals condition on sample sizes fixed independently of observed outcomes, without outcome-dependent stopping.",
+        "Sampling assumptions are conditional and are not established by the run artifact.",
+        "Difference bounds use two 97.5% marginal intervals for at least 95% joint coverage; no independence between arms or ordinal trial pairing is assumed.",
+        "Bounds are casewise, without correction across cases; an interval containing zero does not prove equivalence.",
+        "Matched-case sign tests assume independent case pairs with equiprobable positive/negative signs under the null, conditional on non-tied pairs after producer rollup; trial repetitions never increase case n.",
+        "Matched-case tests are grouped by exact metric meaning. Adjusted p values use Bonferroni across all metric groups in this report; no preregistration or automatic gate verdict is claimed.",
+        "The reported adjustments do not correct exploratory selection across other runs, repeated comparisons or dashboards."];
 }
 /// <summary>Bounded comparison of two configured source IDs using verified source bytes and the existing shared engine.</summary>
 public interface IComparisonQueryService
@@ -64,22 +92,25 @@ public interface IComparisonQueryService
     QueryResult<VerifiedComparisonReport> Compare(ComparisonQueryRequest request, CancellationToken cancellationToken = default);
 }
 /// <summary>Composes configured root access, bounded AEF readers and existing comparison/compatibility services.</summary>
-public sealed class ComparisonQueryService : IComparisonQueryService
+public sealed partial class ComparisonQueryService : IComparisonQueryService
 {
     private readonly ConfiguredAefSelection? _selection;
     private readonly IBoundedAefComparisonReader? _reader;
     private readonly ISuiteCompatibilityEvaluator? _compatibility;
     private readonly ComparisonQueryLimits _limits;
+    private readonly IComparisonUncertaintyCalculator _uncertainty = new ComparisonUncertaintyCalculator();
     /// <summary>Creates an explicitly unconfigured capability without storage discovery or writes.</summary>
     public ComparisonQueryService() => _limits = new();
     /// <summary>Configuration grants root access; indexed bindings alone never authorize a path.</summary>
     public ComparisonQueryService(IEvidenceSourceLookup lookup, IBoundedAefComparisonReader reader,
-        ISuiteCompatibilityEvaluator compatibility, IEnumerable<EvidenceIndexRoot> roots, ComparisonQueryLimits? limits = null)
+        ISuiteCompatibilityEvaluator compatibility, IEnumerable<EvidenceIndexRoot> roots, ComparisonQueryLimits? limits = null,
+        IComparisonUncertaintyCalculator? uncertainty = null)
     {
         _limits = limits ?? new(); _limits.Validate();
         _selection = new(lookup, roots);
         _reader = reader ?? throw new ArgumentNullException(nameof(reader));
         _compatibility = compatibility ?? throw new ArgumentNullException(nameof(compatibility));
+        _uncertainty = uncertainty ?? new ComparisonUncertaintyCalculator();
     }
     /// <inheritdoc />
     public QueryResult<VerifiedComparisonReport> Compare(ComparisonQueryRequest request, CancellationToken cancellationToken = default)
@@ -110,6 +141,8 @@ public sealed class ComparisonQueryService : IComparisonQueryService
                 return new(QueryState.Unavailable, null, "comparison-identity-mismatch");
             if (a.Run.Scenarios.Count > _limits.MaxObservations - b.Run.Scenarios.Count)
                 return new(QueryState.ResourceLimit, null, "comparison-observation-limit");
+            if (a.Run.TrialPopulations.Values.Sum(p => (long)p.Trials.Count) + b.Run.TrialPopulations.Values.Sum(p => (long)p.Trials.Count) > _limits.MaxTrialObservations)
+                return new(QueryState.ResourceLimit, null, "comparison-trial-observation-limit");
             cancellationToken.ThrowIfCancellationRequested();
             var compared = a.Run.CompareTo(b.Run, request.Strict);
             var suite = _compatibility!.Compare(a.Identity, b.Identity);
@@ -117,10 +150,13 @@ public sealed class ComparisonQueryService : IComparisonQueryService
             var matches = compared.Scenarios.ToDictionary(s => s.ScenarioId, StringComparer.Ordinal);
             var aCases = a.Run.Scenarios.ToDictionary(s => s.Id, StringComparer.Ordinal);
             var bCases = b.Run.Scenarios.ToDictionary(s => s.Id, StringComparer.Ordinal);
+            var aUncertainty = PrepareUncertainty(a.Run, cancellationToken);
+            var bUncertainty = PrepareUncertainty(b.Run, cancellationToken);
             var cases = aCases.Keys.Concat(bCases.Keys).Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).Select(id =>
             {
-                var before = Observation(a.Run, aCases.GetValueOrDefault(id));
-                var after = Observation(b.Run, bCases.GetValueOrDefault(id));
+                cancellationToken.ThrowIfCancellationRequested();
+                var before = Observation(a.Run, aCases.GetValueOrDefault(id), aUncertainty.GetValueOrDefault(id));
+                var after = Observation(b.Run, bCases.GetValueOrDefault(id), bUncertainty.GetValueOrDefault(id));
                 matches.TryGetValue(id, out var match);
                 var delta = eligible ? match?.ScoreDelta : null;
                 var change = before is null ? "added" : after is null ? "removed" : !eligible ? "not-comparable"
@@ -128,13 +164,18 @@ public sealed class ComparisonQueryService : IComparisonQueryService
                     : before.Passed && !after.Passed ? "regressed" : delta == 0 ? "unchanged"
                     : before.Metric?.Direction == "higher_better" ? delta > 0 ? "improved" : "regressed"
                     : before.Metric?.Direction == "lower_better" ? delta < 0 ? "improved" : "regressed" : "changed";
-                return new VerifiedComparisonCase(id, change, before, after, delta, match?.Axes ?? []);
+                return new VerifiedComparisonCase(id, change, before, after, delta, match?.Axes ?? [])
+                {
+                    Uncertainty = Difference(aUncertainty.GetValueOrDefault(id), bUncertainty.GetValueOrDefault(id),
+                        before?.Metric, eligible, match?.BothMeasured == true),
+                };
             }).ToArray();
             var report = new VerifiedComparisonReport(binding, Identity(request.BaselineSourceId, a), Identity(request.CandidateSourceId, b),
                 new(SuiteCompatibility.Policy, suite.Compatible, suite.Reason, suite.Description), request.Strict, compared.Verdict,
                 compared.RefusalReasons, compared.Scenarios.Count, eligible ? compared.Recovered : null, eligible ? compared.Regressed : null,
                 compared.ScenariosWithoutAFloor.Count, compared.ScenariosWhereTheJudgeGradedItsOwnSubject.Count,
-                compared.NotMeasuredScenarios, compared.BaselineOnly, compared.CandidateOnly, cases);
+                compared.NotMeasuredScenarios, compared.BaselineOnly, compared.CandidateOnly, cases)
+                { MatchedCaseInference = CaseInference(cases, eligible, cancellationToken) };
             if (!QueryJsonBudget.Fits(report, _limits.MaxResponseBytes)) return new(QueryState.ResourceLimit, null, "comparison-response-limit");
             // Do not publish an old successful pair if either index selection changed during the reads.
             var finalLeft = _selection.Resolve(request.BaselineSourceId, cancellationToken);
@@ -162,8 +203,9 @@ public sealed class ComparisonQueryService : IComparisonQueryService
     private static bool Hash(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitLower);
     private static bool SameRevision(ResolvedAefSelection a, ResolvedAefSelection b) => a.Selection.InstanceId == b.Selection.InstanceId && a.Selection.Generation == b.Selection.Generation;
     private static bool SameSelection(ResolvedAefSelection a, ResolvedAefSelection b) => SameRevision(a, b) && a.RunHash == b.RunHash && a.Selection.Source == b.Selection.Source;
-    private static ComparisonCaseObservation? Observation(AefComparisonRun run, ScenarioResult? scenario) => scenario is null ? null : new(scenario.Name,
-        scenario.Score, scenario.Passed, run.Metrics.GetValueOrDefault(scenario.Id), run.Observations.GetValueOrDefault(scenario.Id), scenario.Comparability, scenario.StimulusHash);
+    private static ComparisonCaseObservation? Observation(AefComparisonRun run, ScenarioResult? scenario, PreparedUncertainty? uncertainty) => scenario is null ? null : new(scenario.Name,
+        scenario.Score, scenario.Passed, run.Metrics.GetValueOrDefault(scenario.Id), run.Observations.GetValueOrDefault(scenario.Id), scenario.Comparability, scenario.StimulusHash)
+        { Uncertainty = uncertainty?.Summary };
     private static ComparisonRunEvidence Identity(string source, CapturedAefComparison captured)
     {
         var id = captured.Identity; var run = captured.Run;

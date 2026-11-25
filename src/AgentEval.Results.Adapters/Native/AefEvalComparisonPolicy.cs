@@ -19,7 +19,8 @@ public sealed record AefEvalComparisonPolicy(string EvaluationPolicyDigest, stri
 public static partial class AefEvalWriter
 {
     private static AefResult WithComparison(AefResult line, AefEvalComparisonPolicy? policy,
-        AefContentCapture capture, bool selected, double? effectiveBar = null, AefAnnotator? scoreAnnotator = null)
+        AefContentCapture capture, bool selected, double? effectiveBar = null, AefAnnotator? scoreAnnotator = null,
+        string? trialScoreAggregation = null)
     {
         if (policy is null) return line;
         var evaluator = line.Evaluator.Version is null
@@ -36,12 +37,14 @@ public static partial class AefEvalWriter
             Judge = annotator is { Kind: AefAnnotatorKind.Llm, Model: { } model }
                 ? JudgeFingerprint.For(model, annotator.RubricDigest, policy.SubjectModel) : null,
         };
+        var extensions = AefComparisonMetadata.AttachRecorded(line.Ext, facts, capture, selected,
+            selected ? line.CaseId! : line.CaseId + "/" + line.Path,
+            line.Scores?.FirstOrDefault()?.Metric ?? ScoreMetric, policy.StimulusHash);
+        if (trialScoreAggregation is not null) extensions[AefComparisonMetadata.Extension]!.AsObject()["trialScoreAggregation"] = trialScoreAggregation;
         return line with
         {
             Evaluator = evaluator,
-            Ext = AefComparisonMetadata.AttachRecorded(line.Ext, facts, capture, selected,
-                selected ? line.CaseId! : line.CaseId + "/" + line.Path,
-                line.Scores?.FirstOrDefault()?.Metric ?? ScoreMetric, policy.StimulusHash),
+            Ext = extensions,
         };
     }
 }
