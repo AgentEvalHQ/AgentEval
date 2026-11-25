@@ -11,7 +11,7 @@ internal static class QueryJsonBudget
     internal static bool Fits<T>(T value, int maximumBytes)
     {
         using var output = new CountingStream(maximumBytes);
-        try { JsonSerializer.Serialize(output, value); return true; }
+        try { JsonSerializer.Serialize(output, value, QueryReportJson.Options); return true; }
         catch (BudgetExceededException) { return false; }
     }
 

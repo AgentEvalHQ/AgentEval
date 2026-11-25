@@ -144,6 +144,24 @@ public sealed class AefEvalComparisonPolicyTests : IDisposable
         Assert.Equal(AefOutcome.Intact, AefRunVerifier.Verify(directory).Outcome);
     }
     [Fact]
+    public void NativePolicy_IntegralJsonTrialNumbers_PreserveRecordedCountsWithoutRequiringOneLexicalForm()
+    {
+        using var session = AefEvalWriter.Start(_out, Options(Policy()) with { Seal = false }, Start, plannedTrials: 2, requirePasses: 1);
+        session.Add(new TestResult { TestName = "unit", Passed = true, Score = 100 }, "case", 80);
+        session.Add(new TestResult { TestName = "unit", Passed = true, Score = 100 }, "case", 80);
+        var directory = session.Complete(Start.AddSeconds(1)).Directory;
+        var file = Path.Combine(directory, "results.ndjson");
+        var original = File.ReadAllText(file);
+        var lexical = original.Replace("\"n\":2", "\"n\":2.0", StringComparison.Ordinal)
+            .Replace("\"passed\":2", "\"passed\":2e0", StringComparison.Ordinal);
+        Assert.NotEqual(original, lexical);
+        File.WriteAllText(file, lexical); // Change this synthetic fixture before its first seal, never a live sealed run.
+        AefSealer.Seal(directory);
+        Assert.Equal(AefOutcome.Intact, AefRunVerifier.Verify(directory).Outcome);
+        var observation = Assert.Single(new AefComparisonReader().Read(directory).Observations).Value;
+        Assert.Equal(2, observation.Trials); Assert.Equal(2, observation.PassedTrials);
+    }
+    [Fact]
     public void NativePolicy_MissingCasePolicy_RefusesAnIncompleteComparisonTree()
     {
         using var session = AefEvalWriter.Start(_out, Options(Policy()), Start);

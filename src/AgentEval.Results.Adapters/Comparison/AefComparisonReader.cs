@@ -22,6 +22,9 @@ public sealed record AefComparisonRun(
     /// <summary>The recorded abort reason, including unknown completion for partial legacy imports.</summary>
     public string? AbortReason { get; init; }
 
+    /// <summary>Exact selected result links and recorded trial counts; benchmark summary observations may have no result ID.</summary>
+    public IReadOnlyDictionary<string, AefComparisonObservation> Observations { get; init; } = new Dictionary<string, AefComparisonObservation>();
+
     /// <summary>Compares recorded scenario facts and the numeric meaning of each selected metric.</summary>
     public RunComparison CompareTo(AefComparisonRun candidate, bool strict = false)
     {
@@ -47,6 +50,9 @@ public sealed record AefComparisonRun(
 
 /// <summary>The numeric meaning of a selected AEF score; absent bounds denote the declared unbounded scale.</summary>
 public sealed record AefComparisonMetric(string Id, string Kind, string Direction, double? Minimum, double? Maximum, string? Unit);
+
+/// <summary>Sealed observation provenance. Null trials means no repeat count was recorded, not one independent sample.</summary>
+public sealed record AefComparisonObservation(string CaseId, string? ResultId, string? Path, string State, long? Trials, long? PassedTrials);
 
 /// <summary>Reads comparison observations from AEF evidence after protocol verification.</summary>
 public interface IAefComparisonReader
@@ -99,7 +105,20 @@ public sealed partial class AefComparisonReader : IAefComparisonReader
         {
             Asserted = run.Info.Asserted,
             AbortReason = run.Info.AbortReason,
+            Observations = selectedLines.Select((line, i) => new KeyValuePair<string, AefComparisonObservation>(scenarios[i].Id,
+                new((string)line["caseId"]!, (string?)line["resultId"], (string?)line["path"], (string)line["state"]!,
+                    RecordedCount(line["trials"]?["n"]), RecordedCount(line["trials"]?["passed"]))))
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
         };
+    }
+
+    private static long? RecordedCount(JsonNode? node)
+    {
+        if (node is null) return null;
+        var value = AefNode.Number(node);
+        if (value is null || value < 0 || value > 9007199254740991L || Math.Truncate(value.Value) != value)
+            throw Bad("recorded trial count is not a nonnegative safe integer");
+        return (long)value.Value;
     }
 
     private static ScenarioResult Project(JsonObject line)

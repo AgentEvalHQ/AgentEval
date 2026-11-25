@@ -13,7 +13,7 @@ namespace AgentEval.MissionControl.Core;
 /// <summary>Deterministic query-report JSON shared by command-line/native snapshot expectations, independent of AEF wire schemas.</summary>
 public static class QueryReportJson
 {
-    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
+    internal static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
     /// <summary>Returns detached report JSON; suite identities expose content-free metadata rather than definition contents.</summary>
     public static JsonNode Encode(object data)
     {

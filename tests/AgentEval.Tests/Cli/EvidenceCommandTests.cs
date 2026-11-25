@@ -10,7 +10,7 @@ using AgentEval.Results.Writing;
 
 namespace AgentEval.Tests.Cli;
 
-public sealed class EvidenceCommandTests : IDisposable
+public sealed partial class EvidenceCommandTests : IDisposable
 {
     private readonly string _temporary = Path.Combine(Path.GetTempPath(), "ae-query-cli-" + Guid.NewGuid().ToString("N"));
     private string Database => Path.Combine(_temporary, "derived.sqlite");

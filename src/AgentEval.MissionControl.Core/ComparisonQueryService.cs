@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 AgentEval Contributors
+// Licensed under the MIT License.
+
+using AgentEval.Indexing;
+using AgentEval.Output;
+using AgentEval.Results.Adapters.Comparison;
+using AgentEval.Results.Suites;
+
+namespace AgentEval.MissionControl.Core;
+
+/// <summary>Exact selected index revision and sealed pair; suitable for saving without a latest-run fallback.</summary>
+public sealed record ComparisonPairBinding(string IndexInstanceId, long IndexGeneration, string BaselineRunHash, string CandidateRunHash);
+/// <summary>Two explicit source IDs and policy. Expected binds a refresh/reopened pair to its prior revision and hashes.</summary>
+public sealed record ComparisonQueryRequest(string BaselineSourceId, string CandidateSourceId, bool Strict = false, ComparisonPairBinding? Expected = null);
+/// <summary>Host-owned pair limits; each may tighten but cannot exceed the documented ceilings.</summary>
+public sealed class ComparisonQueryLimits
+{
+    /// <summary>Aggregate captured source bytes, 1..64 MiB.</summary>
+    public long MaxCaptureBytes { get; init; } = 64L << 20;
+    /// <summary>Selected observations across both runs, 1..2000.</summary>
+    public int MaxObservations { get; init; } = 2000;
+    /// <summary>Serialized detached report bytes, 1..2 MiB.</summary>
+    public int MaxResponseBytes { get; init; } = 2 << 20;
+    internal void Validate()
+    {
+        if (MaxCaptureBytes is < 1 or > (64L << 20) || MaxObservations is < 1 or > 2000 || MaxResponseBytes is < 1 or > (2 << 20))
+            throw new ArgumentOutOfRangeException(nameof(ComparisonQueryLimits), "Expected: comparison limits within shared ceilings. Actual: invalid limits. " +
+                "Suggestions: use documented finite limits. Because: the host cannot remove query budgets.");
+    }
+}
+/// <summary>Content-free selected identity and custody; no physical location or full definition body is returned.</summary>
+public sealed record ComparisonRunEvidence(string SourceId, string RunId, string RunHash, string? SubjectRef, string? SubjectKind,
+    string? SubjectVersion, string? SuiteRef, string? SuiteVersion, string SuiteScope, string? SuiteContentDigest,
+    string? DefinitionDigest, bool? Frozen, string Status, string Integrity, bool Imported, IReadOnlyList<string> Asserted, string? AbortReason)
+{
+    /// <summary>Integrity was verified; this query does not apply a signature trust policy.</summary>
+    public string SignatureTrust => "not_checked";
+}
+/// <summary>Full-definition compatibility is shown separately from the score engine's eligibility policy.</summary>
+public sealed record ComparisonSuiteCompatibility(string Policy, bool Compatible, string Reason, string Description);
+/// <summary>One recorded scalar observation; null values/metrics/trials retain their absence.</summary>
+public sealed record ComparisonCaseObservation(string Name, double? Value, bool Passed, AefComparisonMetric? Metric,
+    AefComparisonObservation? Provenance, ComparabilityFacts? Instrument, string? StimulusHash);
+/// <summary>One union case and its axes. Delta is absent for every case when the whole pair is incomparable.</summary>
+public sealed record VerifiedComparisonCase(string ScenarioId, string Change, ComparisonCaseObservation? Baseline,
+    ComparisonCaseObservation? Candidate, double? Delta, IReadOnlyList<ComparabilityAxis> Axes);
+/// <summary>A detached sealed-execution comparison; a report can be available while its comparison verdict refuses deltas.</summary>
+public sealed record VerifiedComparisonReport(ComparisonPairBinding Binding, ComparisonRunEvidence Baseline, ComparisonRunEvidence Candidate,
+    ComparisonSuiteCompatibility SuiteCompatibility, bool Strict, ComparisonVerdict Verdict, IReadOnlyList<string> RefusalReasons,
+    int Matched, int? Recovered, int? Regressed, int ScenariosWithoutAFloor, int JudgeGradedItsOwnSubject,
+    IReadOnlyList<string> NotMeasuredScenarios, IReadOnlyList<string> BaselineOnly, IReadOnlyList<string> CandidateOnly,
+    IReadOnlyList<VerifiedComparisonCase> Cases)
+{
+    /// <summary>Comparison uses sealed execution values; overlay-effective decisions and view time belong to evidence detail.</summary>
+    public string Basis => "sealed-execution";
+    /// <summary>Point scores and recorded trial counts do not by themselves establish confidence intervals or significance.</summary>
+    public string Uncertainty => "not-established";
+}
+/// <summary>Bounded comparison of two configured source IDs using verified source bytes and the existing shared engine.</summary>
+public interface IComparisonQueryService
+{
+    /// <summary>Never compares cached index scores; rejects stale revisions, selected hash mismatches and invalid evidence without partial data.</summary>
+    QueryResult<VerifiedComparisonReport> Compare(ComparisonQueryRequest request, CancellationToken cancellationToken = default);
+}
+/// <summary>Composes configured root access, bounded AEF readers and existing comparison/compatibility services.</summary>
+public sealed class ComparisonQueryService : IComparisonQueryService
+{
+    private readonly ConfiguredAefSelection? _selection;
+    private readonly IBoundedAefComparisonReader? _reader;
+    private readonly ISuiteCompatibilityEvaluator? _compatibility;
+    private readonly ComparisonQueryLimits _limits;
+    /// <summary>Creates an explicitly unconfigured capability without storage discovery or writes.</summary>
+    public ComparisonQueryService() => _limits = new();
+    /// <summary>Configuration grants root access; indexed bindings alone never authorize a path.</summary>
+    public ComparisonQueryService(IEvidenceSourceLookup lookup, IBoundedAefComparisonReader reader,
+        ISuiteCompatibilityEvaluator compatibility, IEnumerable<EvidenceIndexRoot> roots, ComparisonQueryLimits? limits = null)
+    {
+        _limits = limits ?? new(); _limits.Validate();
+        _selection = new(lookup, roots);
+        _reader = reader ?? throw new ArgumentNullException(nameof(reader));
+        _compatibility = compatibility ?? throw new ArgumentNullException(nameof(compatibility));
+    }
+    /// <inheritdoc />
+    public QueryResult<VerifiedComparisonReport> Compare(ComparisonQueryRequest request, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_selection is null) return new(QueryState.NotConfigured, null, "not-configured");
+        if (request is null || !Hash(request.BaselineSourceId) || !Hash(request.CandidateSourceId) ||
+            request.Expected is { } expected && (string.IsNullOrWhiteSpace(expected.IndexInstanceId) || expected.IndexInstanceId.Length > 256
+                || expected.IndexGeneration < 0 || !Hash(expected.BaselineRunHash) || !Hash(expected.CandidateRunHash)))
+            return new(QueryState.InvalidRequest, null, "invalid-comparison-selection");
+        try
+        {
+            var left = _selection.Resolve(request.BaselineSourceId, cancellationToken);
+            if (left.Data is null) return new(left.State, null, left.Code);
+            var right = _selection.Resolve(request.CandidateSourceId, cancellationToken);
+            if (right.Data is null) return new(right.State, null, right.Code);
+            var baseline = left.Data; var candidate = right.Data;
+            var binding = new ComparisonPairBinding(baseline.Selection.InstanceId, baseline.Selection.Generation, baseline.RunHash, candidate.RunHash);
+            if (!SameRevision(baseline, candidate) || request.Expected is not null && request.Expected != binding)
+                return new(QueryState.StaleCursor, null, "selection-changed");
+            var a = _reader!.Read(baseline.Directory, baseline.RunHash, _limits.MaxCaptureBytes, cancellationToken);
+            var remaining = _limits.MaxCaptureBytes - a.CapturedBytes;
+            if (a.CapturedBytes < 0 || remaining < 1) return new(QueryState.ResourceLimit, null, "comparison-capture-limit");
+            var b = _reader.Read(candidate.Directory, candidate.RunHash, remaining, cancellationToken);
+            if (b.CapturedBytes < 0 || b.CapturedBytes > remaining) return new(QueryState.ResourceLimit, null, "comparison-capture-limit");
+            if (a.Identity.RunHash != baseline.RunHash || a.Run.RunHash != baseline.RunHash || a.Run.Integrity != "intact" ||
+                b.Identity.RunHash != candidate.RunHash || b.Run.RunHash != candidate.RunHash || b.Run.Integrity != "intact")
+                return new(QueryState.Unavailable, null, "comparison-identity-mismatch");
+            if (a.Run.Scenarios.Count > _limits.MaxObservations - b.Run.Scenarios.Count)
+                return new(QueryState.ResourceLimit, null, "comparison-observation-limit");
+            cancellationToken.ThrowIfCancellationRequested();
+            var compared = a.Run.CompareTo(b.Run, request.Strict);
+            var suite = _compatibility!.Compare(a.Identity, b.Identity);
+            var eligible = compared.Verdict == ComparisonVerdict.Comparable;
+            var matches = compared.Scenarios.ToDictionary(s => s.ScenarioId, StringComparer.Ordinal);
+            var aCases = a.Run.Scenarios.ToDictionary(s => s.Id, StringComparer.Ordinal);
+            var bCases = b.Run.Scenarios.ToDictionary(s => s.Id, StringComparer.Ordinal);
+            var cases = aCases.Keys.Concat(bCases.Keys).Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).Select(id =>
+            {
+                var before = Observation(a.Run, aCases.GetValueOrDefault(id));
+                var after = Observation(b.Run, bCases.GetValueOrDefault(id));
+                matches.TryGetValue(id, out var match);
+                var delta = eligible ? match?.ScoreDelta : null;
+                var change = before is null ? "added" : after is null ? "removed" : !eligible ? "not-comparable"
+                    : match?.BothMeasured != true ? "not-measured" : !before.Passed && after.Passed ? "recovered"
+                    : before.Passed && !after.Passed ? "regressed" : delta == 0 ? "unchanged"
+                    : before.Metric?.Direction == "higher_better" ? delta > 0 ? "improved" : "regressed"
+                    : before.Metric?.Direction == "lower_better" ? delta < 0 ? "improved" : "regressed" : "changed";
+                return new VerifiedComparisonCase(id, change, before, after, delta, match?.Axes ?? []);
+            }).ToArray();
+            var report = new VerifiedComparisonReport(binding, Identity(request.BaselineSourceId, a), Identity(request.CandidateSourceId, b),
+                new(SuiteCompatibility.Policy, suite.Compatible, suite.Reason, suite.Description), request.Strict, compared.Verdict,
+                compared.RefusalReasons, compared.Scenarios.Count, eligible ? compared.Recovered : null, eligible ? compared.Regressed : null,
+                compared.ScenariosWithoutAFloor.Count, compared.ScenariosWhereTheJudgeGradedItsOwnSubject.Count,
+                compared.NotMeasuredScenarios, compared.BaselineOnly, compared.CandidateOnly, cases);
+            if (!QueryJsonBudget.Fits(report, _limits.MaxResponseBytes)) return new(QueryState.ResourceLimit, null, "comparison-response-limit");
+            // Do not publish an old successful pair if either index selection changed during the reads.
+            var finalLeft = _selection.Resolve(request.BaselineSourceId, cancellationToken);
+            var finalRight = _selection.Resolve(request.CandidateSourceId, cancellationToken);
+            if (finalLeft.Data is null || finalRight.Data is null || !SameSelection(baseline, finalLeft.Data) || !SameSelection(candidate, finalRight.Data))
+                return new(QueryState.StaleCursor, null, "selection-changed");
+            cancellationToken.ThrowIfCancellationRequested();
+            return new(QueryState.Available, report, null);
+        }
+        catch (EvidenceIndexException error)
+        {
+            return error.Code switch
+            {
+                "invalid-page-request" => new(QueryState.InvalidRequest, null, "invalid-comparison-selection"),
+                "size-limit" or "snapshot-limit" or "page-byte-limit" => new(QueryState.ResourceLimit, null, "comparison-capture-limit"),
+                _ => new(QueryState.Unavailable, null, "evidence-unavailable")
+            };
+        }
+        catch (AefComparisonCaptureException error) { return new(error.Code == "capture-limit" ? QueryState.ResourceLimit : QueryState.Unavailable, null, error.Code == "capture-limit" ? "comparison-capture-limit" : "evidence-unavailable"); }
+        catch (FormatException) { return new(QueryState.Unavailable, null, "invalid-comparison-evidence"); }
+        catch (IOException) { return new(QueryState.Unavailable, null, "evidence-unavailable"); }
+        catch (UnauthorizedAccessException) { return new(QueryState.Unavailable, null, "evidence-unavailable"); }
+    }
+    private static bool Hash(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitLower);
+    private static bool SameRevision(ResolvedAefSelection a, ResolvedAefSelection b) => a.Selection.InstanceId == b.Selection.InstanceId && a.Selection.Generation == b.Selection.Generation;
+    private static bool SameSelection(ResolvedAefSelection a, ResolvedAefSelection b) => SameRevision(a, b) && a.RunHash == b.RunHash && a.Selection.Source == b.Selection.Source;
+    private static ComparisonCaseObservation? Observation(AefComparisonRun run, ScenarioResult? scenario) => scenario is null ? null : new(scenario.Name,
+        scenario.Score, scenario.Passed, run.Metrics.GetValueOrDefault(scenario.Id), run.Observations.GetValueOrDefault(scenario.Id), scenario.Comparability, scenario.StimulusHash);
+    private static ComparisonRunEvidence Identity(string source, CapturedAefComparison captured)
+    {
+        var id = captured.Identity; var run = captured.Run;
+        return new(source, id.RunId, id.RunHash, id.SubjectRef, id.SubjectKind, id.SubjectVersion, id.SuiteRef, id.SuiteVersion, id.Scope,
+            id.ContentDigest, id.Definition?.Digest, id.Definition?.Frozen, run.Status, run.Integrity, run.Imported, run.Asserted, run.AbortReason);
+    }
+}
