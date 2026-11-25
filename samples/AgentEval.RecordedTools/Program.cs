@@ -35,6 +35,7 @@ var expected = JsonNode.Parse(expectedBytes)!.AsObject();var bounds = expected["
 var trials = expected["trials"]!.GetValue<int>();var requirePasses = expected["requirePasses"]!.GetValue<int>();
 var caseId = expected["caseId"]!.GetValue<string>();var prompt = expected["prompt"]!.GetValue<string>();
 var answer = expected["expectedOutput"]!.GetValue<string>();
+var expectedToolOrder = expected["expectedToolOrder"]!.AsArray().Select(t => t!.GetValue<string>()).ToArray();
 if (trials != 3 || requirePasses != 2 || expected["faultSchedule"]!.AsArray().Count != trials) throw new InvalidOperationException("Unsupported predeclared workload.");
 if (!expected["faultSchedule"]!.AsArray().Select(x => x!.GetValue<string>()).SequenceEqual(new[] { "first-read-retryable-then-success", "all-reads-unavailable", "first-read-retryable-then-success" }))
     throw new InvalidOperationException("Declared fault schedule differs from this sample implementation.");
@@ -90,7 +91,7 @@ try
             if (result.Error is null)
             {
                 var outputMatches = string.Equals(result.ActualOutput?.Trim(), answer, StringComparison.Ordinal);
-                var toolMatches = tools.Order.SequenceEqual(expected["expectedToolOrder"]!.AsArray().Select(t => t!.GetValue<string>()), StringComparer.Ordinal);
+                var toolMatches = tools.Order.SequenceEqual(expectedToolOrder, StringComparer.Ordinal);
                 result.AssertionResults = [Check("exact-output", outputMatches), Check("executed-tool-order", toolMatches)];
                 result.Passed = outputMatches && toolMatches;result.Score = result.Passed ? 100 : 0;
             }
@@ -100,12 +101,15 @@ try
         }
         var otlp = recording.ToOtlp();
         // AEF integrity and OTLP semantic validity are separate checks. Refuse bad telemetry before sealing.
-        _ = new OtlpJsonTraceDecoder().Decode(Encoding.UTF8.GetBytes(otlp.ToJsonString()), deadline.Token);
+        var decoded = new OtlpJsonTraceDecoder().Decode(Encoding.UTF8.GetBytes(otlp.ToJsonString()), deadline.Token);
+        var sequence = RecordedToolSequence.Capture(expectedToolOrder, result.ToolUsage, decoded);
         session.AddTraces(otlp);
-        session.AddWithTrace(result, caseId, link, passingScore: 100, content: new() { Input = prompt, Expected = answer });
+        session.AddWithTrace(result, caseId, link, passingScore: 100, content: new() { Input = prompt, Expected = answer, ToolSequence = sequence });
         complete++;
         observations.Add(new { trial = trial + 1, result.Passed, output = result.ActualOutput, errorType = result.Error?.GetType().Name,
-            traceId = link.TraceId, spanId = link.SpanId, spans = recording.Count, executedTools = tools.Order, provider.ModelCalls, httpRequests = provider.Transport.Requests });
+            traceId = link.TraceId, spanId = link.SpanId, spans = recording.Count, executedTools = tools.Order,
+            recordedToolCalls = sequence.Observed?.Count, exactLinkedToolCalls = sequence.Observed?.Count(c => c.Span is not null),
+            provider.ModelCalls, httpRequests = provider.Transport.Requests });
         SaveReceipt(null, null);
     }
     var closed = session.Complete(DateTimeOffset.UtcNow, abortReason: complete == trials ? null : "Declared process deadline reached.");

@@ -27,6 +27,13 @@ Identical repeated Activity tags from SDK negotiation export as one exact value;
 conflicting repeated values or unsupported tag types refuse export. They never
 weaken the reader or replace a failed provider/tool outcome from an instrumentation callback.
 
+Each trial also cites a versioned captured tool-sequence document: the same
+explicit ordered expectation used by the code oracle, independent observed calls,
+exact call IDs and paired arguments/results. Repeated names remain separate
+occurrences. Only a unique recorded `gen_ai.tool.call.id` supplies an optional
+supporting span link; ambiguous or absent IDs never use a name/time guess.
+The shared reader's alignment is descriptive and does not regrade the sealed result.
+
 The output contains versioned inputs, sealed AEF and an execution receipt. Raw
 request/response bodies go to local `provider-trial-N.jsonl`; never commit those.
 No HTTP headers or credentials are captured. Review AEF content before sharing it.

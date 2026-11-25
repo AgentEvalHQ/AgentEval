@@ -27,6 +27,9 @@ public sealed record VerifiedResultDetail(string RunHash, string SnapshotDigest,
     public int OmittedContentItems { get; init; }
     /// <summary>Direct recorded judge reasoning, sharing the cited-content 64 KiB item / 256 KiB total text budgets and privacy rules.</summary>
     public VerifiedJudgeReasoning? Reasoning { get; init; }
+    /// <summary>Explicit captured expected/observed tool evidence and bounded shared occurrence alignment; null when never declared.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public VerifiedToolSequence? ToolSequence { get; init; }
 }
 /// <summary>A verified decision declaration, retaining superseded events and independently established assurance.</summary>
 /// <param name="Line">One-based line in the verified overlay event file, not timestamp order.</param>
@@ -108,7 +111,8 @@ public sealed class AefResultDetailReader : IAefResultDetailReader
             cancellationToken.ThrowIfCancellationRequested();
             var detail = new VerifiedResultDetail(expectedRunHash, digest, RequirementEvidenceReader.PolicyDigest(policy), at.ToString(), resultId,
                 json, state, changed?.EffectiveState ?? state, changed?.Event, reviews, assurance, view.UnsealedEvents)
-                { Decisions = decisions.ToImmutable(), Content = content.Items, OmittedContentItems = content.Omitted, Reasoning = reasoning };
+                { Decisions = decisions.ToImmutable(), Content = content.Items, OmittedContentItems = content.Omitted, Reasoning = reasoning,
+                    ToolSequence = ToolSequenceProjection.Read(result, content.Items, cancellationToken) };
             if (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(detail).Length > 2 << 20)
                 throw new EvidenceIndexException("page-byte-limit");
             return detail;

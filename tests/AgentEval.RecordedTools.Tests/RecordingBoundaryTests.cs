@@ -7,11 +7,33 @@ using System.Text;
 using AgentEval.Providers;
 using AgentEval.Results.Observations;
 using Microsoft.Extensions.AI;
+using AgentEval.Models;
 
 namespace AgentEval.RecordedTools.Tests;
 
 public sealed class RecordingBoundaryTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ToolSequence_RepeatedNamesAndAmbiguousSpanId_OnlyUniqueRecordedCallIdGetsALink(bool ambiguous)
+    {
+        using var recording = new ActivityRecording(8);
+        string trace, first;
+        using (var activity = ActivityRecording.Source.StartActivity("same tool name")!)
+        { activity.SetTag("gen_ai.tool.call.id", "first"); trace = activity.TraceId.ToHexString(); first = activity.SpanId.ToHexString(); }
+        using (var activity = ActivityRecording.Source.StartActivity("same tool name")!) activity.SetTag("gen_ai.tool.call.id", ambiguous ? "first" : "second");
+        using (ActivityRecording.Source.StartActivity("same tool name without ID")) { }
+        var report = new ToolUsageReport();
+        report.AddCall(new() { Name = "read", CallId = "first", Order = 1, WasExecuted = true, Result = "retryable" });
+        report.AddCall(new() { Name = "read", CallId = "second", Order = 2, WasExecuted = true, Result = 21 });
+        var decoded = new OtlpJsonTraceDecoder().Decode(Encoding.UTF8.GetBytes(recording.ToOtlp().ToJsonString()));
+        var sequence = RecordedToolSequence.Capture(["read", "read"], report, decoded);
+        Assert.Equal(2, sequence.Observed!.Count);
+        if (ambiguous) Assert.All(sequence.Observed, call => Assert.Null(call.Span));
+        else { Assert.Equal(trace, sequence.Observed[0].Span!.TraceId); Assert.Equal(first, sequence.Observed[0].Span!.SpanId); Assert.NotEqual(first, sequence.Observed[1].Span!.SpanId); }
+    }
+
     [Fact]
     public void ToOtlp_CompletedActivity_PreservesIdentityParentTimingStatusAndEvent()
     {
