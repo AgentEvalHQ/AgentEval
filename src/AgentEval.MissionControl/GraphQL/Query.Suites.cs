@@ -12,7 +12,15 @@ public sealed record SuiteIdentityResponse(QueryState State, string? Code, Suite
 /// <summary>Content-free sealed identity and selection revision, without physical storage paths.</summary>
 public sealed record SuiteIdentityView(string SourceId, string IndexInstanceId, string IndexGeneration,
     string RunHash, string RunId, string RunStatus, string Scope, string? SuiteRef, string? SuiteVersion,
-    string? ContentDigest, string? DefinitionDigest, bool? Frozen);
+    string? ContentDigest, string? DefinitionDigest, bool? Frozen)
+{
+    /// <summary>Exact subject reference from the verified sealed header.</summary>
+    public string? SubjectRef { get; init; }
+    /// <summary>Declared subject kind; no inference from reference or suite.</summary>
+    public string? SubjectKind { get; init; }
+    /// <summary>Exact declared version; missing versions remain absent.</summary>
+    public string? SubjectVersion { get; init; }
+}
 /// <summary>A strict identity comparison outcome, not statistical eligibility or a score verdict.</summary>
 public sealed record SuiteComparisonResponse(QueryState State, string? Code, SuiteComparisonView? Data);
 /// <summary>Comparison explanation and the exact verified evidence used on both sides.</summary>
@@ -46,6 +54,7 @@ public sealed partial class Query
         var identity = evidence.Identity;
         return new(evidence.SourceId, evidence.IndexInstanceId, Decimal(evidence.IndexGeneration), identity.RunHash,
             identity.RunId, identity.RunStatus, identity.Scope, identity.SuiteRef, identity.SuiteVersion,
-            identity.ContentDigest, identity.Definition?.Digest, identity.Definition?.Frozen);
+            identity.ContentDigest, identity.Definition?.Digest, identity.Definition?.Frozen)
+        { SubjectRef = identity.SubjectRef, SubjectKind = identity.SubjectKind, SubjectVersion = identity.SubjectVersion };
     }
 }

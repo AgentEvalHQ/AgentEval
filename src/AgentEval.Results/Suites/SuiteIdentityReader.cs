@@ -12,10 +12,12 @@ namespace AgentEval.Results.Suites;
 public sealed class SuiteIdentity
 {
     internal SuiteIdentity(string runHash, string runId, string status, string scope, string? reference,
-        string? version, string? contentDigest, SuiteDefinitionManifest? definition)
+        string? version, string? contentDigest, SuiteDefinitionManifest? definition,
+        string? subjectRef, string? subjectKind, string? subjectVersion)
     {
         RunHash = runHash; RunId = runId; RunStatus = status; Scope = scope;
         SuiteRef = reference; SuiteVersion = version; ContentDigest = contentDigest; Definition = definition;
+        SubjectRef = subjectRef; SubjectKind = subjectKind; SubjectVersion = subjectVersion;
     }
 
     /// <summary>Exact verified seal hash, without an algorithm prefix.</summary>
@@ -32,6 +34,12 @@ public sealed class SuiteIdentity
     public string? SuiteVersion { get; }
     /// <summary>The header's suite digest; legacy scopes do not establish full-definition identity.</summary>
     public string? ContentDigest { get; }
+    /// <summary>Exact subject reference from the same verified header snapshot; not proof of producer authority.</summary>
+    public string? SubjectRef { get; }
+    /// <summary>Declared subject kind, preserved verbatim rather than inferred from the suite or reference.</summary>
+    public string? SubjectKind { get; }
+    /// <summary>Exact declared subject version; null remains absent and never falls back to a suite version or latest.</summary>
+    public string? SubjectVersion { get; }
     /// <summary>Verified immutable manifest, absent for legacy or unknown identity.</summary>
     public SuiteDefinitionManifest? Definition { get; }
 
@@ -41,6 +49,7 @@ public sealed class SuiteIdentity
         ["runHash"] = RunHash, ["runId"] = RunId, ["runStatus"] = RunStatus, ["scope"] = Scope,
         ["suiteRef"] = SuiteRef, ["suiteVersion"] = SuiteVersion, ["suiteDigest"] = ContentDigest,
         ["definitionDigest"] = Definition?.Digest, ["frozen"] = Definition?.Frozen,
+        ["subjectRef"] = SubjectRef, ["subjectKind"] = SubjectKind, ["subjectVersion"] = SubjectVersion,
     };
 }
 
@@ -108,7 +117,8 @@ public sealed class SuiteIdentityReader : ISuiteIdentityReader
             if (scope is not ("dataset" or "observed-roster" or "legacy-roster")) scope = "unknown";
         }
         return new(runHash, AefNode.String(header["runId"])!, AefNode.String(header["status"])!,
-            scope, AefNode.String(suite?["ref"]), AefNode.String(suite?["version"]), AefNode.String(suite?["digest"]), definition);
+            scope, AefNode.String(suite?["ref"]), AefNode.String(suite?["version"]), AefNode.String(suite?["digest"]), definition,
+            AefNode.String(header["subject"]?["ref"]), AefNode.String(header["subject"]?["kind"]), AefNode.String(header["subject"]?["version"]));
     }
 
     private static FormatException Bad(string actual) => new(

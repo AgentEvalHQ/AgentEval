@@ -107,6 +107,15 @@ This library supplies shared contracts, evidence pages, verified suite compariso
 
 `ISuiteQueryService.Identity(sourceId)` resolves an exact indexed source through `IEvidenceSourceLookup`, checks its persisted root binding against explicitly configured roots, and re-verifies the sealed suite identity against the indexed run hash. Remote callers supply a source ID, never a directory. Unconfigured root IDs appear absent; missing or changed bindings refuse. Unbound historical index rows cannot be used to infer physical locations. Relative paths and ordinary ancestors are checked again at use time. Trusted local storage ownership remains required; these checks are not protection against a hostile filesystem owner replacing entries concurrently.
 
+The detached identity also exposes `SubjectRef`, `SubjectKind` and `SubjectVersion`
+from the same header bytes cached before seal verification. These are exact sealed
+producer declarations, not proof of producer authority. Missing subject versions
+remain null; the reader never substitutes a suite version, an indexed guess or latest.
+Native catalog selectors can explicitly adopt this binding without rereading run.json.
+The GraphQL suite projection exposes the same three optional fields. Suite-definition
+compatibility remains independent of subject eligibility; matching definitions do not
+establish that a checkpoint's exact subject/version has the required evidence.
+
 `Compare(baselineSourceId, candidateSourceId)` reads both verified identities and requires their selections to share an index instance/generation. If that revision changes, the response is StaleCursor/selection-changed and the caller reselects. The service reuses `ISuiteCompatibilityEvaluator`'s strict frozen-definition policy. Available means the comparison executed, not that the suites are compatible. Legacy or missing definitions remain explicitly incompatible. Identity compatibility alone does not establish completeness, matching subjects, comparable scores or statistical significance.
 
 Responses include source IDs, index selection revisions and verified identities; physical binding directories stay inside the service. The selection revision records which indexed run hash was chosen, not freshness of every source file or overlay. Invalid, altered or unsealed evidence returns no identity. Cancellation is checked around the existing synchronous verifying reader, without claiming a hard wall-clock deadline. Full evidence hierarchy/effective-overlay and statistical comparison queries remain separate work.
