@@ -28,6 +28,24 @@ public sealed class ComparisonQueryServiceTests : IDisposable
         _index = new(Options, new SqliteEvidenceIndexSchema()); _index.BindRoots([Root]);
     }
     private static string Digest(char value) => "sha256:" + new string(value, 64);
+    [Fact]
+    public void Compare_IntactGenericAefWithoutASelectedComparisonMetric_ReturnsTypedAbsence()
+    {
+        var fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "completed-eval");
+        var directory = Path.Combine(Root.Directory, "generic-aef");
+        foreach (var file in Directory.GetFiles(fixture, "*", SearchOption.AllDirectories))
+        {
+            var destination = Path.Combine(directory, Path.GetRelativePath(fixture, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!); File.Copy(file, destination);
+        }
+        var source = new AefIndexSourceReader(new SuiteIdentityReader()).Read(Root.RootId, "generic-aef", directory);
+        Assert.Equal(IndexedVerification.Intact, source.Verification);
+        var id = _index.Upsert(source).SourceId;
+        var candidate = Write("native-candidate");
+        var result = Service().Compare(new(id, candidate.Id));
+        Assert.Equal(QueryState.Unavailable, result.State);
+        Assert.Equal("comparison-observations-unavailable", result.Code); Assert.Null(result.Data);
+    }
     private (string Id, string Directory) Write(string name, bool passed = false, string[]? ids = null,
         char policy = 'a', char stimulus = 'b', int trials = 1, bool missing = false, string? changedPolicyCase = null)
     {

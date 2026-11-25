@@ -154,6 +154,7 @@ public sealed class ComparisonQueryService : IComparisonQueryService
             };
         }
         catch (AefComparisonCaptureException error) { return new(error.Code == "capture-limit" ? QueryState.ResourceLimit : QueryState.Unavailable, null, error.Code == "capture-limit" ? "comparison-capture-limit" : "evidence-unavailable"); }
+        catch (InvalidDataException) { return new(QueryState.Unavailable, null, "comparison-observations-unavailable"); }
         catch (FormatException) { return new(QueryState.Unavailable, null, "invalid-comparison-evidence"); }
         catch (IOException) { return new(QueryState.Unavailable, null, "evidence-unavailable"); }
         catch (UnauthorizedAccessException) { return new(QueryState.Unavailable, null, "evidence-unavailable"); }

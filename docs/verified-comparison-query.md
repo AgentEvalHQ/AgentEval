@@ -20,6 +20,12 @@ Cancellation, configured-root mismatches, tamper and resource refusals return no
 partial comparison. Ordinary local storage ownership remains necessary; a returned
 snapshot is not a guarantee that a live directory can never change later.
 
+Intact generic AEF can lack a usable comparison observation or an explicit metric
+selection. The query returns `comparison-observations-unavailable` with no data
+when the shared comparison reader refuses those observations. That refusal is
+distinct from sealed integrity and never becomes an uncaught parser exception or
+a guessed score metric.
+
 The matching read-only CLI route is:
 
 ```text
