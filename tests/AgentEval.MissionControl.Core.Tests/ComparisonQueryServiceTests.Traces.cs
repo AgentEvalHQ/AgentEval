@@ -77,7 +77,7 @@ public sealed partial class ComparisonQueryServiceTests
         Assert.Contains(recording.Edges,e=>e.Kind=="span-link"&&e.Availability=="local"&&e.From==child.Reference&&e.To==root.Reference);
         var external=recording.Spans.Single(s=>s.Reference.SpanId==OtherSpan);Assert.Equal("external",external.ParentAvailability);
         Assert.Equal("0",external.StartNanos);Assert.Equal("0",external.DurationNanos);Assert.Equal("recorded",external.Timing);
-        Assert.Equal(2,recording.Contexts.Single(c=>c.Id==external.ContextId).MessageLine);
+        var context=recording.Contexts.Single(c=>c.Id==external.ContextId);Assert.Equal(2,recording.Resources.Single(r=>r.Id==context.ResourceId).MessageLine);
         Assert.Contains(recording.Edges,e=>e.Kind=="parent-child"&&e.Availability=="external");
         Assert.Equal("on",recording.ContentCapture);Assert.Equal("mocked",recording.TargetMode);Assert.DoesNotContain("Private synthetic blob",QueryReportJson.Encode(recording).ToJsonString());
     }
@@ -121,6 +121,19 @@ public sealed partial class ComparisonQueryServiceTests
         Assert.Equal(QueryState.Available,Traces(new(){MaxItems=450}).Read(new(single.Id,ViewAt)).State);
         var multiple=WriteTrace("two-messages",messages);var answer=Traces(new(){MaxItems=450}).Read(new(multiple.Id,ViewAt));
         Assert.Equal(QueryState.ResourceLimit,answer.State);Assert.Null(answer.Data);
+    }
+    [Fact]
+    public void Trace_SharedResourceAcrossManyScopes_IsNotRepeatedIntoTheResponse()
+    {
+        var message=TraceMessages()[0];var resource=message["resourceSpans"]![0]!;
+        resource["resource"]!["attributes"]!.AsArray().Add(new JsonObject{["key"]="synthetic.shared-metadata",["value"]=new JsonObject{["stringValue"]=new string('x',12000)}});
+        var scopes=resource["scopeSpans"]!.AsArray();scopes.Clear();
+        for(var i=1;i<=256;i++)scopes.Add(new JsonObject{["scope"]=new JsonObject{["name"]="synthetic-scope-"+i},["spans"]=new JsonArray(new JsonObject{
+            ["traceId"]=TraceId,["spanId"]=i.ToString("x16",CultureInfo.InvariantCulture),["name"]="synthetic-recorded-span"})});
+        var run=WriteTrace("shared-context",[message]);var answer=Traces().Read(new(run.Id,ViewAt));
+        Assert.Equal(QueryState.Available,answer.State);Assert.Equal(256,answer.Data!.Recording.Contexts.Count);Assert.Equal(256,answer.Data.Recording.Spans.Count);
+        var shared=Assert.Single(answer.Data.Recording.Resources);Assert.All(answer.Data.Recording.Contexts,c=>Assert.Equal(shared.Id,c.ResourceId));
+        Assert.True(Encoding.UTF8.GetByteCount(QueryReportJson.Encode(answer.Data).ToJsonString())<2<<20);
     }
     [Theory]
     [InlineData("duplicate")][InlineData("cycle")][InlineData("number")][InlineData("enum")][InlineData("oversized-value")]

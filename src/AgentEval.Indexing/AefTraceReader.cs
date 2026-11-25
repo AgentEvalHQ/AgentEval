@@ -50,7 +50,7 @@ public sealed class AefTraceReader : IAefTraceReader
 
             var wireLimits=new OtlpIngestionLimits{MaxDecodedBytes=limits.MaxTraceBytes,MaxSpans=limits.MaxSpans,MaxItems=limits.MaxItems};
             var decoder=new OtlpJsonTraceDecoder(wireLimits);var normalizer=new OtlpTraceNormalizer(wireLimits);
-            var spans=new List<AefTraceSpan>();var contexts=new List<AefTraceContext>();var edges=new List<AefTraceEdge>();
+            var spans=new List<AefTraceSpan>();var resources=new List<AefTraceResource>();var contexts=new List<AefTraceContext>();var edges=new List<AefTraceEdge>();
             var identities=new HashSet<AefTraceSpanReference>();var items=0;var payloadBytes=0;
             foreach(var (line,data) in documents.Traces.Objects)
             {
@@ -59,7 +59,7 @@ public sealed class AefTraceReader : IAefTraceReader
                 var payload=Encoding.UTF8.GetBytes(json.GetRawText());if(payload.Length>limits.MaxTraceBytes-payloadBytes)throw Limit();payloadBytes+=payload.Length;
                 var batch=decoder.Decode(payload,cancellationToken);var normalized=normalizer.Normalize(batch,cancellationToken);
                 if(normalized.Length>limits.MaxSpans-spans.Count)throw Limit();
-                var contextIds=new Dictionary<(int,int),int>();
+                var contextIds=new Dictionary<(int,int),int>();var resourceIds=new Dictionary<int,int>();
                 foreach(var mapped in normalized)
                 {
                     cancellationToken.ThrowIfCancellationRequested();var ri=mapped.ResourceIndex;var si=mapped.ScopeIndex;var pi=mapped.SpanIndex;
@@ -67,8 +67,10 @@ public sealed class AefTraceReader : IAefTraceReader
                     var rawResource=json.GetProperty("resourceSpans")[ri];var rawScope=rawResource.GetProperty("scopeSpans")[si];var raw=rawScope.GetProperty("spans")[pi];
                     if(!contextIds.TryGetValue((ri,si),out var contextId))
                     {
+                        if(!resourceIds.TryGetValue(ri,out var resourceId))
+                        {resourceId=resources.Count;resourceIds.Add(ri,resourceId);resources.Add(new(resourceId,line,ri,resource.SchemaUrl,Optional(rawResource,"resource")));}
                         contextId=contexts.Count;contextIds.Add((ri,si),contextId);
-                        contexts.Add(new(contextId,line,ri,si,resource.SchemaUrl,scope.SchemaUrl,Optional(rawResource,"resource"),Optional(rawScope,"scope")));
+                        contexts.Add(new(contextId,resourceId,si,scope.SchemaUrl,Optional(rawScope,"scope")));
                     }
                     var reference=new AefTraceSpanReference(span.TraceId,span.SpanId);if(!identities.Add(reference))throw Bad();
                     string? start=Present(raw,"startTimeUnixNano")?Number(span.StartTimeUnixNano):null;
@@ -106,7 +108,7 @@ public sealed class AefTraceReader : IAefTraceReader
             return new(documents.RunId!,expectedRunHash,AefRunFinalizer.SnapshotDigest(folder,cancellationToken),RequirementEvidenceReader.PolicyDigest(policy),
                 at.ToString(),documents.Status!,"intact",verified.SignedBy,verified.Withheld,snapshot.Bytes,AefNode.String(documents.Run?["contentCapture"])!,
                 AefNode.String(AefNode.At(documents.Run,"execution","targetMode"))!,
-                documents.Traces.Present?spans.Count==0?"recorded-empty":"recorded":"not-recorded",documents.Traces.Lines.Count,contexts,spans,
+                documents.Traces.Present?spans.Count==0?"recorded-empty":"recorded":"not-recorded",documents.Traces.Lines.Count,resources,contexts,spans,
                 spans.Where(s=>s.ParentAvailability!="local").Select(s=>s.Reference).ToArray(),edges,links,resultId,
                 resultId is null?"run-recording":selected?.Availability??"not-recorded",selected,chain.Events.Count(e=>!e.Verified));
 

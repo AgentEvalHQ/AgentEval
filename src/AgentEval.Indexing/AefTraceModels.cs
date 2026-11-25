@@ -41,9 +41,10 @@ public sealed class AefTraceLimits
 public sealed record AefTraceSpanReference(string TraceId,string SpanId);
 /// <summary>A recorded edge; external references remain explicitly unresolved rather than becoming synthetic spans.</summary>
 public sealed record AefTraceEdge(AefTraceSpanReference From,AefTraceSpanReference To,string Kind,string Availability);
-/// <summary>Resource/scope metadata shared by spans of one recorded instrumentation scope. Raw metadata is never fetched externally.</summary>
-public sealed record AefTraceContext(int Id,int MessageLine,int ResourceIndex,int ScopeIndex,string ResourceSchemaUrl,
-    string ScopeSchemaUrl,JsonElement? Resource,JsonElement? Scope);
+/// <summary>One recorded resource, shared across all of its instrumentation scopes rather than amplified per scope/span.</summary>
+public sealed record AefTraceResource(int Id,int MessageLine,int ResourceIndex,string SchemaUrl,JsonElement? Resource);
+/// <summary>One recorded instrumentation scope, referencing its shared resource. Raw metadata is never fetched externally.</summary>
+public sealed record AefTraceContext(int Id,int ResourceId,int ScopeIndex,string ScopeSchemaUrl,JsonElement? Scope);
 /// <summary>One recognized source of a normalized value; decimal integer text preserves all signed 64-bit precision in JSON clients.</summary>
 public sealed record AefTraceFieldSource(string Location,string Attribute,string Profile,string? Issue,string? TextValue,string? IntegerValue);
 /// <summary>Existing OTLP mapping semantics, preserving missing/invalid/conflict instead of selecting an arbitrary alias.</summary>
@@ -64,7 +65,7 @@ public sealed record AefRecordedTraceLink(string Kind,string Id,string TraceId,s
 /// <summary>Detached bounded recording from one owned verified AEF snapshot. Telemetry status is never an evaluation verdict.</summary>
 public sealed record VerifiedAefTrace(string RunId,string RunHash,string SnapshotDigest,string PolicyDigest,string At,
     string RunStatus,string Integrity,IReadOnlyList<string>? SignedBy,int WithheldBlobs,long CapturedBytes,string ContentCapture,string TargetMode,
-    string Availability,int MessageCount,IReadOnlyList<AefTraceContext> Contexts,IReadOnlyList<AefTraceSpan> Spans,
+    string Availability,int MessageCount,IReadOnlyList<AefTraceResource> Resources,IReadOnlyList<AefTraceContext> Contexts,IReadOnlyList<AefTraceSpan> Spans,
     IReadOnlyList<AefTraceSpanReference> Roots,IReadOnlyList<AefTraceEdge> Edges,IReadOnlyList<AefRecordedTraceLink> RecordedLinks,
     string? SelectedResultId,string SelectionAvailability,AefRecordedTraceLink? SelectedLink,int UnsealedEvents)
 {

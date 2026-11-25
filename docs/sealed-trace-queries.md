@@ -29,8 +29,13 @@ provenance. Nanoseconds and normalized integers are decimal strings, preserving
 precision in JSON clients. Missing timestamps are null; backwards ranges have no
 duration. Missing/invalid/conflicting aliases never supply a usable count or model.
 No token total, cost, role, gate or causal verdict is guessed from names or other
-fields. Resource/scope metadata is shared rather than duplicating every scope's
-spans in each result.
+fields. A resource table is referenced by the scope table, which in turn is
+referenced by spans. Raw metadata is cloned once per span-bearing resource/scope;
+many scopes cannot multiply a raw shared resource into intermediate allocations or
+the detached response. Scope span arrays are never embedded in the context table.
+Normalized provenance remains per span and still counts toward the response cap.
+Contexts without recorded spans are not included; message count and explicit
+`recorded-empty` availability do not imply that no metadata was supplied.
 
 Duplicate trace/span identities and cyclic local parentage refuse the recording.
 External parent/link boundaries remain external; span-link cycles do not imply
