@@ -58,14 +58,14 @@ internal static class EvidenceCommand
     internal static Command Create()
     {
         var group = new Command("evidence", "Read bounded indexed evidence and verified governance data; never initialize an index or run an agent.");
-        foreach (var verb in new[] { "sources", "results", "metrics", "spans", "fields", "suite", "result", "requirements", "checkpoints", "checkpoint", "compare", "lineage" })
+        foreach (var verb in new[] { "sources", "results", "metrics", "spans", "fields", "suite", "result", "requirements", "checkpoints", "checkpoint", "compare", "lineage", "trace" })
         {
             var command = new Command(verb, "Read one bounded " + verb + " outcome. Availability is separate from an evaluation verdict.");
             var index = new Option<string>("--index") { Description = "Absolute existing derived index path; a missing index is never created." };
             var roots = new Option<string[]>("--root-id") { Description = "Explicit allowed root IDs, paired in order with --root-path.", Arity = ArgumentArity.OneOrMore };
             var paths = new Option<string[]>("--root-path") { Description = "Absolute allowed AEF root paths, paired with --root-id.", Arity = ArgumentArity.OneOrMore };
             var sources = new Option<string[]>("--source-id") { Description = "Exact selected indexed source IDs.", Arity = ArgumentArity.OneOrMore };
-            var result = new Option<string?>("--result-id") { Description = "Exact result ID for result detail." };
+            var result = new Option<string?>("--result-id") { Description = "Exact result ID for result detail or an optional recorded trace link." };
             var catalogue = new Option<string?>("--catalogue") { Description = "Absolute requirement catalogue JSON/YAML file; never inferred." };
             var policy = new Option<string?>("--policy") { Description = "Absolute caller-owned public trust policy; absent trusts no signer." };
             var checkpoints = new Option<string[]>("--checkpoint-config") { Description = "Repeat closed JSON {id,manifest,envelope?} with absolute references (maximum 16).", Arity = ArgumentArity.OneOrMore };
@@ -84,7 +84,7 @@ internal static class EvidenceCommand
             var strict = new Option<bool>("--strict") { Description = "For compare, refuse every unpinned comparison axis as well as mismatches." };
             var baselineRun = new Option<string?>("--expect-baseline-run") { Description = "Exact baseline seal hash; use with candidate hash and index revision expectations." };
             var candidateRun = new Option<string?>("--expect-candidate-run") { Description = "Exact candidate seal hash; two --source-id values are baseline then candidate." };
-            var runHash = new Option<string?>("--expect-run") { Description = "For lineage, exact selected seal hash; use with index revision expectations." };
+            var runHash = new Option<string?>("--expect-run") { Description = "For lineage/trace, exact selected seal hash; use with index revision expectations." };
             var argumentsFile = new Option<string?>("--arguments-file") { Description = "Absolute bounded JSON with schemaVersion string 1 and arguments array of flags; avoids shell/command-line length limits." };
             var json = new Option<bool>("--json") { Description = "Compact JSON outcome; otherwise indented JSON. No data is emitted on refusal." };
             foreach (var option in new Option[] { index, roots, paths, sources, result, catalogue, policy, checkpoints, checkpoint, subject, version, at, page, cursor,
@@ -162,14 +162,14 @@ internal static class EvidenceCommand
                 return Emit(new(QueryState.InvalidRequest, "invalid-query-configuration", null));
             var paged = request.Verb is "sources" or "results" or "metrics" or "spans" or "fields";
             if (request.Verb is "sources" or "checkpoints" && request.SourceIds.Length != 0 ||
-                request.Verb is "suite" or "result" or "results" or "metrics" or "spans" or "fields" or "lineage" && request.SourceIds.Length != 1 ||
+                request.Verb is "suite" or "result" or "results" or "metrics" or "spans" or "fields" or "lineage" or "trace" && request.SourceIds.Length != 1 ||
                 request.Verb == "compare" && request.SourceIds.Length != 2 ||
                 request.Verb != "compare" && (request.Strict || request.ExpectedBaselineRun is not null || request.ExpectedCandidateRun is not null) ||
-                request.Verb != "lineage" && request.ExpectedRun is not null ||
+                request.Verb is not ("lineage" or "trace") && request.ExpectedRun is not null ||
                 !paged && (request.Cursor is not null || request.PageSize != 50) ||
-                request.Verb != "result" && request.ResultId is not null ||
+                request.Verb is not ("result" or "trace") && request.ResultId is not null ||
                 request.Verb != "requirements" && (request.Subject is not null || request.Version is not null) ||
-                request.Verb is not ("requirements" or "result" or "checkpoint" or "lineage") && request.At is not null ||
+                request.Verb is not ("requirements" or "result" or "checkpoint" or "lineage" or "trace") && request.At is not null ||
                 request.Verb != "checkpoint" && (request.CheckpointId is not null || request.ExpectedManifest is not null))
                 return Emit(new(QueryState.InvalidRequest, "irrelevant-query-selector", null));
             var options = new EvidenceIndexOptions { DatabasePath = Absolute(request.Index) };
@@ -196,6 +196,7 @@ internal static class EvidenceCommand
             IComparisonQueryService comparisons = roots.Length == 0 ? new ComparisonQueryService() : new ComparisonQueryService(lookup,
                 new BoundedAefComparisonReader(new AefComparisonReader(), new SuiteIdentityReader()), new SuiteCompatibilityEvaluator(), roots);
             ILineageQueryService lineage = roots.Length == 0 ? new LineageQueryService() : new LineageQueryService(lookup,new AefLineageReader(),roots,policy);
+            ITraceQueryService traces = roots.Length == 0 ? new TraceQueryService() : new TraceQueryService(lookup,new AefTraceReader(),roots,policy);
             IGovernanceQueryService governance = catalogue is null ? new GovernanceQueryService() : new GovernanceQueryService(lookup,
                 new BoundedRequirementEvidenceReader(new RequirementEvidenceReader()), new RequirementStatusResolver(), catalogue, roots, policy);
             ICheckpointQueryService checkpoint = checkpoints.Length == 0 ? new CheckpointQueryService() : new CheckpointQueryService(lookup, new BoundedCheckpointReader(), checkpoints, roots, policy);
@@ -211,6 +212,8 @@ internal static class EvidenceCommand
                 "suite" => Wrap(suites.Identity(Source(), token)),
                 "result" => Wrap(details.Result(Source(), request.ResultId ?? "", Time(), token)),
                 "lineage" => Wrap(lineage.Read(new(Source(),Time(),request.ExpectedRun is null?null:
+                    new(request.ExpectedInstance!,request.ExpectedGeneration!.Value,request.ExpectedRun)),token)),
+                "trace" => Wrap(traces.Read(new(Source(),Time(),request.ResultId,request.ExpectedRun is null?null:
                     new(request.ExpectedInstance!,request.ExpectedGeneration!.Value,request.ExpectedRun)),token)),
                 "compare" => Wrap(comparisons.Compare(new(request.SourceIds[0], request.SourceIds[1], request.Strict,
                     request.ExpectedBaselineRun is null ? null : new(request.ExpectedInstance!, request.ExpectedGeneration!.Value, request.ExpectedBaselineRun, request.ExpectedCandidateRun!)), token)),

@@ -9,7 +9,7 @@ using AgentEval.Results.Signatures;
 
 namespace AgentEval.MissionControl.Core;
 
-/// <summary>Exact index/run binding for one selected recorded graph.</summary>
+/// <summary>Exact index/run binding for selected recorded evidence, shared by graph and trace navigation.</summary>
 public sealed record LineageBinding(string IndexInstanceId,long IndexGeneration,string RunHash);
 /// <summary>One explicit source and effective view time; Expected binds reopened/paired navigation to its original source.</summary>
 public sealed record LineageQueryRequest(string SourceId,AefTime At,LineageBinding? Expected=null);

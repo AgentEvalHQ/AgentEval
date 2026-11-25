@@ -147,7 +147,7 @@ public sealed partial class EvidenceCommandTests : IDisposable
     [Fact]
     public void CommandTree_ParsesEveryQueryVerbAndExactRootValuesWithoutPrivateProfileCoupling()
     {
-        foreach (var verb in new[] { "sources", "results", "metrics", "spans", "fields", "suite", "result", "requirements", "checkpoints", "checkpoint" })
+        foreach (var verb in new[] { "sources", "results", "metrics", "spans", "fields", "suite", "result", "requirements", "checkpoints", "checkpoint", "compare", "lineage", "trace" })
         {
             var parsed = CliCommandTree.Build().Root.Parse(["evidence", verb, "--index=" + Database, "--root-id=an=id", "--root-path=" + Root.Directory, "--json"]);
             Assert.Empty(parsed.Errors); Assert.Equal(verb, parsed.CommandResult.Command.Name);
