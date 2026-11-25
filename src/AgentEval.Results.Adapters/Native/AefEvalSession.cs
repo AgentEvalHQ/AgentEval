@@ -47,7 +47,7 @@ public static partial class AefEvalWriter
             if ((plannedTrials is null) != (requirePasses is null)
                 || plannedTrials is < 1 or > 1000 || requirePasses is < 1 || requirePasses > plannedTrials)
                 throw new ArgumentException("A trial run requires 1 to 1000 planned trials and a pass count within that range.");
-            _options = options;
+            _options = options with { Comparisons = options.Comparisons?.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal) };
             _plannedTrials = plannedTrials;
             _requirePasses = requirePasses;
             var digest = DatasetDigest(options.DatasetBytes);
@@ -150,6 +150,7 @@ public static partial class AefEvalWriter
         {
             EnsureOpen();
             ArgumentNullException.ThrowIfNull(result);
+            var comparison = ComparisonFor(caseId);
             if (!scoreMeasured && absence is null)
             {
                 var state = StateOf(result);
@@ -175,7 +176,8 @@ public static partial class AefEvalWriter
                 : null;
             if (_requirePasses is null)
             {
-                var entry = AddCase(_writer, result, caseId, passingScore, content, _options.JudgeModel, absence, scoreMeasured);
+                var entry = AddCase(_writer, result, caseId, passingScore, content, _options.JudgeModel, absence, scoreMeasured,
+                    comparison, _options.ContentCapture);
                 _roots.Add((entry.Handle.ResultId, entry.Root.State));
                 _cases.Add(caseId, (entry.Handle, entry.Root, passingScore));
                 UpdateCaseUsage(caseId, usage);
@@ -187,6 +189,7 @@ public static partial class AefEvalWriter
                 if (trials.Count >= _plannedTrials) throw new ArgumentException("A case cannot exceed its planned trial count.", nameof(caseId));
                 var line = Line(result, caseId, trials.Count, _options.JudgeModel, absence, scoreMeasured);
                 line = line with { Ext = AefPromptProvenance.Attach(line.Ext, result.JudgePrompt, _options.ContentCapture == AefContentCapture.On) };
+                line = WithComparison(line, comparison, _options.ContentCapture, selected: false, passingScore);
                 _writer.AddResult(AefNativeContent.Attach(_writer, line with { Usage = AefNativeUsage.Merge(usage, line.Usage) }, content));
                 trials.Add(result);
                 if (absence is not null) _absences[result] = absence;
@@ -242,7 +245,7 @@ public static partial class AefEvalWriter
                         metric.Measured && metric.ModelGraded != false && metricId.StartsWith("llm_", StringComparison.Ordinal)
                             ? new AefNativeContent { JudgeReasoning = explanation }
                             : new AefNativeContent { Document = explanation });
-                _writer.AddResult(child, entry.Handle);
+                _writer.AddResult(WithComparison(child, ComparisonFor(caseId), _options.ContentCapture, selected: false), entry.Handle);
                 var root = IncludeMetric(entry.Root, metric, entry.PassingScore);
                 _writer.UpdateResult(entry.Handle, root);
                 entry = (entry.Handle, root, entry.PassingScore);
@@ -259,6 +262,15 @@ public static partial class AefEvalWriter
             var rollup = Rollup(trials, caseId, _requirePasses!.Value, _plannedTrials,
                 trial => _absences.TryGetValue(trial, out var absence) ? absence.State : StateOf(trial),
                 trial => !_scoreUnmeasured.Contains(trial));
+            // A pass-count rule is not a scalar threshold on the recorded mean score.
+            var comparison = ComparisonFor(caseId);
+            var graders = trials.Where(trial => !_absences.ContainsKey(trial) && IsMeasured(StateOf(trial))
+                    && !_scoreUnmeasured.Contains(trial))
+                .Select(trial => HarnessAnnotator(trial, _options.JudgeModel)).Distinct().ToArray();
+            if (graders.Length > 1 && comparison is not null)
+                comparison = comparison with { InstrumentKind = AgentEval.Output.EvaluationInstrumentKind.Unknown };
+            rollup = WithComparison(rollup, comparison, _options.ContentCapture, selected: true,
+                scoreAnnotator: graders.Length == 1 ? graders[0] : null);
             _roots.Add((_writer.AddResult(rollup).ResultId, rollup.State));
             _rolledUp.Add(caseId);
         }
@@ -328,6 +340,16 @@ public static partial class AefEvalWriter
             _writer.Close(options.AbortReason is null ? AefRunStatus.Completed : AefRunStatus.Aborted,
                 AefTime.FromDateTimeOffset(endedAt), options.AbortReason);
             return (_folder.Directory, AefNativeFinalization.Complete(_folder.Directory, options.Seal, options.Signer));
+        }
+
+        private AefEvalComparisonPolicy? ComparisonFor(string caseId)
+        {
+            if (_options.Comparisons is null) return null;
+            if (!_options.Comparisons.TryGetValue(caseId, out var policy) || policy is null ||
+                string.IsNullOrWhiteSpace(policy.EvaluationPolicyDigest) || !Enum.IsDefined(policy.InstrumentKind))
+                throw new ArgumentException("Expected: a captured comparison policy for every emitted case. Actual: case policy missing or invalid. " +
+                    "Suggestions: capture the complete dataset policy before execution. Because: a comparison tree must not silently mix recorded and guessed facts.", nameof(caseId));
+            return policy;
         }
 
         private void EnsureOpen()

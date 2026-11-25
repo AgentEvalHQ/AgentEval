@@ -902,6 +902,9 @@ internal static partial class EvalCommand
             DatasetName = datasetName,
             DatasetBytes = datasetSnapshot,
             Definition = definition,
+            Comparisons = EvalComparisonPolicy.Capture(cases, EvalAef.CaseIds(cases), definition,
+                opts.JudgeEndpoint is not null, opts.Runs == 1 ? opts.Metrics : null,
+                opts.Sut is null ? resolvedName : null),
         };
     }
     /// <summary>

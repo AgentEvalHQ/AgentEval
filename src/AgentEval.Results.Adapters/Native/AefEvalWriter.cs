@@ -91,6 +91,9 @@ public sealed record AefEvalRunOptions
     /// <summary>Declared full suite definition captured before execution. Without one the digest retains its legacy dataset-only scope.</summary>
     public SuiteDefinitionManifest? Definition { get; init; }
 
+    /// <summary>Complete case policies captured before execution. Null retains historical unrecorded comparison facts.</summary>
+    public IReadOnlyDictionary<string, AefEvalComparisonPolicy>? Comparisons { get; init; }
+
     /// <summary>A signer for the seal, if any.</summary>
     public IAefSigner? Signer { get; init; }
 
@@ -352,14 +355,17 @@ public static partial class AefEvalWriter
     // A case and its children: the judge's criteria (graded by the judge, so no text of them is written) and the
     // assertions (no name or message: either may quote the expected text or the response). The
     // case's verdict is its own, recorded beside them: Own, with each child weight 0 and not required (§7.5).
-    private static (AefResultHandle Handle, AefResult Root) AddCase(AefRunWriter writer, TestResult result, string caseId, int? passingScore, AefNativeContent? content = null, string? judgeModel = null, AefCaseAbsence? absence = null, bool scoreMeasured = true)
+    private static (AefResultHandle Handle, AefResult Root) AddCase(AefRunWriter writer, TestResult result, string caseId, int? passingScore, AefNativeContent? content = null, string? judgeModel = null, AefCaseAbsence? absence = null, bool scoreMeasured = true,
+        AefEvalComparisonPolicy? comparison = null, AefContentCapture capture = AefContentCapture.Off)
     {
         var (root, children) = MapBaseCase(result, caseId, passingScore, judgeModel, absence, scoreMeasured,
             path => writer.ResultIdOf(caseId, path));
         root = AefNativeContent.Attach(writer, root, content);
         root = root with { Ext = AefPromptProvenance.Attach(root.Ext, result.JudgePrompt, content is not null) };
+        root = WithComparison(root, comparison, capture, selected: true, passingScore,
+            IsMeasured(root.State) ? HarnessAnnotator(result, judgeModel) : null);
         var handle = writer.AddResult(root);
-        foreach (var child in children) writer.AddResult(child, handle);
+        foreach (var child in children) writer.AddResult(WithComparison(child, comparison, capture, selected: false), handle);
         return (handle, root);
     }
 
