@@ -49,7 +49,7 @@ public sealed partial class ComparisonQueryServiceTests : IDisposable
     }
     private (string Id, string Directory) Write(string name, bool passed = false, string[]? ids = null,
         char policy = 'a', char stimulus = 'b', int trials = 1, bool missing = false, string? changedPolicyCase = null,
-        int? missingTrial = null, int? plannedTrials = null)
+        int? missingTrial = null, int? plannedTrials = null,AefCommandGate? gate=null,int? failTrial=null)
     {
         ids ??= ["case"];
         var definition = new SuiteDefinitionReader().Read(Encoding.UTF8.GetBytes(new JsonObject
@@ -66,9 +66,9 @@ public sealed partial class ComparisonQueryServiceTests : IDisposable
         }, Start, (plannedTrials ?? trials) == 1 ? null : plannedTrials ?? trials, (plannedTrials ?? trials) == 1 ? null : 1);
         foreach (var id in ids)
             for (var i = 0; i < trials; i++)
-                run.Add(new TestResult { TestName = "unit", Passed = passed, Score = passed ? 100 : 0 }, id, 80, null, null,
+                run.Add(new TestResult { TestName = "unit", Passed = passed && i != failTrial, Score = passed && i != failTrial ? 100 : 0 }, id, 80, null, null,
                     missing || i == missingTrial ? new AefCaseAbsence(AefState.NotMeasured, "unit input unavailable") : null, !missing && i != missingTrial);
-        var directory = run.Complete(Start.AddSeconds(1), abortReason: plannedTrials > trials ? "unit interrupted" : null).Directory;
+        var directory = run.Complete(Start.AddSeconds(1),gate:gate,abortReason: plannedTrials > trials ? "unit interrupted" : null).Directory;
         var relative = Path.GetRelativePath(Root.Directory, directory).Replace('\\', '/');
         return (_index.Upsert(new AefIndexSourceReader(new SuiteIdentityReader()).Read(Root.RootId, relative, directory)).SourceId, directory);
     }

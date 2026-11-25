@@ -1,5 +1,10 @@
 # Shared Mission Control queries
 
+For bounded recorded gate/result/trial relationships, see the
+[recorded lineage query contract](recorded-lineage-query.md). It preserves sealed
+causality and effective review history separately, with exact source/run/view-time
+bindings and matching `evidence lineage` CLI output.
+
 Scenario `score` and `duration` fields are nullable. A missing score is not zero or a failed result; use
 `measurement` (`not_measured` / `not_applicable`) to explain absence. The run detail page labels these
 states. A recorded zero score or duration remains zero. Legacy numeric scores explicitly marked

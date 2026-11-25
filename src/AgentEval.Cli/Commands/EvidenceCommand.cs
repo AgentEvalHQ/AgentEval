@@ -50,6 +50,7 @@ internal static class EvidenceCommand
         internal bool Strict { get; init; }
         internal string? ExpectedBaselineRun { get; init; }
         internal string? ExpectedCandidateRun { get; init; }
+        internal string? ExpectedRun { get; init; }
     }
     private sealed record Outcome(QueryState State, string? Code, object? Data);
     private sealed record Selection(string InstanceId, long Generation);
@@ -57,7 +58,7 @@ internal static class EvidenceCommand
     internal static Command Create()
     {
         var group = new Command("evidence", "Read bounded indexed evidence and verified governance data; never initialize an index or run an agent.");
-        foreach (var verb in new[] { "sources", "results", "metrics", "spans", "fields", "suite", "result", "requirements", "checkpoints", "checkpoint", "compare" })
+        foreach (var verb in new[] { "sources", "results", "metrics", "spans", "fields", "suite", "result", "requirements", "checkpoints", "checkpoint", "compare", "lineage" })
         {
             var command = new Command(verb, "Read one bounded " + verb + " outcome. Availability is separate from an evaluation verdict.");
             var index = new Option<string>("--index") { Description = "Absolute existing derived index path; a missing index is never created." };
@@ -83,10 +84,11 @@ internal static class EvidenceCommand
             var strict = new Option<bool>("--strict") { Description = "For compare, refuse every unpinned comparison axis as well as mismatches." };
             var baselineRun = new Option<string?>("--expect-baseline-run") { Description = "Exact baseline seal hash; use with candidate hash and index revision expectations." };
             var candidateRun = new Option<string?>("--expect-candidate-run") { Description = "Exact candidate seal hash; two --source-id values are baseline then candidate." };
+            var runHash = new Option<string?>("--expect-run") { Description = "For lineage, exact selected seal hash; use with index revision expectations." };
             var argumentsFile = new Option<string?>("--arguments-file") { Description = "Absolute bounded JSON with schemaVersion string 1 and arguments array of flags; avoids shell/command-line length limits." };
             var json = new Option<bool>("--json") { Description = "Compact JSON outcome; otherwise indented JSON. No data is emitted on refusal." };
             foreach (var option in new Option[] { index, roots, paths, sources, result, catalogue, policy, checkpoints, checkpoint, subject, version, at, page, cursor,
-                instance, generation, catalogueDigest, policyDigest, manifestDigest, dataDigest, strict, baselineRun, candidateRun, argumentsFile, json }) command.Add(option);
+                instance, generation, catalogueDigest, policyDigest, manifestDigest, dataDigest, strict, baselineRun, candidateRun, runHash, argumentsFile, json }) command.Add(option);
             command.SetAction((ParseResult parsed, CancellationToken token) =>
             {
                 if (parsed.GetValue(argumentsFile) is { } file)
@@ -109,7 +111,7 @@ internal static class EvidenceCommand
                 CheckpointConfigs = parsed.GetValue(checkpoints) ?? [], CheckpointId = parsed.GetValue(checkpoint), Subject = parsed.GetValue(subject), Version = parsed.GetValue(version),
                 At = parsed.GetValue(at), PageSize = parsed.GetValue(page), Cursor = parsed.GetValue(cursor), ExpectedInstance = parsed.GetValue(instance), ExpectedGeneration = parsed.GetValue(generation),
                 ExpectedCatalogue = parsed.GetValue(catalogueDigest), ExpectedPolicy = parsed.GetValue(policyDigest), ExpectedManifest = parsed.GetValue(manifestDigest), ExpectedData = parsed.GetValue(dataDigest),
-                Strict = parsed.GetValue(strict), ExpectedBaselineRun = parsed.GetValue(baselineRun), ExpectedCandidateRun = parsed.GetValue(candidateRun)
+                Strict = parsed.GetValue(strict), ExpectedBaselineRun = parsed.GetValue(baselineRun), ExpectedCandidateRun = parsed.GetValue(candidateRun), ExpectedRun = parsed.GetValue(runHash)
                 }, Console.Out, token, parsed.GetValue(json)));
             });
             group.Add(command);
@@ -155,17 +157,19 @@ internal static class EvidenceCommand
             token.ThrowIfCancellationRequested();
             if (request.RootIds.Length != request.RootPaths.Length || request.RootIds.Length > 256 || request.CheckpointConfigs.Length > 16 || request.SourceIds.Length > 8 ||
                 (request.ExpectedInstance is null) != (request.ExpectedGeneration is null) || request.ExpectedGeneration < 0 ||
-                (request.ExpectedBaselineRun is null) != (request.ExpectedCandidateRun is null) || request.ExpectedBaselineRun is not null && request.ExpectedInstance is null)
+                (request.ExpectedBaselineRun is null) != (request.ExpectedCandidateRun is null) || request.ExpectedBaselineRun is not null && request.ExpectedInstance is null ||
+                request.ExpectedRun is not null && request.ExpectedInstance is null)
                 return Emit(new(QueryState.InvalidRequest, "invalid-query-configuration", null));
             var paged = request.Verb is "sources" or "results" or "metrics" or "spans" or "fields";
             if (request.Verb is "sources" or "checkpoints" && request.SourceIds.Length != 0 ||
-                request.Verb is "suite" or "result" or "results" or "metrics" or "spans" or "fields" && request.SourceIds.Length != 1 ||
+                request.Verb is "suite" or "result" or "results" or "metrics" or "spans" or "fields" or "lineage" && request.SourceIds.Length != 1 ||
                 request.Verb == "compare" && request.SourceIds.Length != 2 ||
                 request.Verb != "compare" && (request.Strict || request.ExpectedBaselineRun is not null || request.ExpectedCandidateRun is not null) ||
+                request.Verb != "lineage" && request.ExpectedRun is not null ||
                 !paged && (request.Cursor is not null || request.PageSize != 50) ||
                 request.Verb != "result" && request.ResultId is not null ||
                 request.Verb != "requirements" && (request.Subject is not null || request.Version is not null) ||
-                request.Verb is not ("requirements" or "result" or "checkpoint") && request.At is not null ||
+                request.Verb is not ("requirements" or "result" or "checkpoint" or "lineage") && request.At is not null ||
                 request.Verb != "checkpoint" && (request.CheckpointId is not null || request.ExpectedManifest is not null))
                 return Emit(new(QueryState.InvalidRequest, "irrelevant-query-selector", null));
             var options = new EvidenceIndexOptions { DatabasePath = Absolute(request.Index) };
@@ -191,6 +195,7 @@ internal static class EvidenceCommand
             IResultDetailQueryService details = roots.Length == 0 ? new ResultDetailQueryService() : new ResultDetailQueryService(lookup, new AefResultDetailReader(), roots, policy);
             IComparisonQueryService comparisons = roots.Length == 0 ? new ComparisonQueryService() : new ComparisonQueryService(lookup,
                 new BoundedAefComparisonReader(new AefComparisonReader(), new SuiteIdentityReader()), new SuiteCompatibilityEvaluator(), roots);
+            ILineageQueryService lineage = roots.Length == 0 ? new LineageQueryService() : new LineageQueryService(lookup,new AefLineageReader(),roots,policy);
             IGovernanceQueryService governance = catalogue is null ? new GovernanceQueryService() : new GovernanceQueryService(lookup,
                 new BoundedRequirementEvidenceReader(new RequirementEvidenceReader()), new RequirementStatusResolver(), catalogue, roots, policy);
             ICheckpointQueryService checkpoint = checkpoints.Length == 0 ? new CheckpointQueryService() : new CheckpointQueryService(lookup, new BoundedCheckpointReader(), checkpoints, roots, policy);
@@ -205,6 +210,8 @@ internal static class EvidenceCommand
                 "fields" => Wrap(evidence.Fields(new(Source(), request.PageSize, request.Cursor), token)),
                 "suite" => Wrap(suites.Identity(Source(), token)),
                 "result" => Wrap(details.Result(Source(), request.ResultId ?? "", Time(), token)),
+                "lineage" => Wrap(lineage.Read(new(Source(),Time(),request.ExpectedRun is null?null:
+                    new(request.ExpectedInstance!,request.ExpectedGeneration!.Value,request.ExpectedRun)),token)),
                 "compare" => Wrap(comparisons.Compare(new(request.SourceIds[0], request.SourceIds[1], request.Strict,
                     request.ExpectedBaselineRun is null ? null : new(request.ExpectedInstance!, request.ExpectedGeneration!.Value, request.ExpectedBaselineRun, request.ExpectedCandidateRun!)), token)),
                 "requirements" => Wrap(governance.Status(new(request.Subject ?? "", request.Version ?? ""), request.SourceIds, Time(), token)),
