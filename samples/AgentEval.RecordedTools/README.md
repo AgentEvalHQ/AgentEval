@@ -22,6 +22,11 @@ executions/trial and recording limit are enforced. SDK retries and redirects are
 disabled. Minimal-reasoning negotiation remains inside the actual HTTP cap.
 No cloud action or hosted CI is required.
 
+Before sealing, the sample validates its OTLP with the shared strict decoder.
+Identical repeated Activity tags from SDK negotiation export as one exact value;
+conflicting repeated values or unsupported tag types refuse export. They never
+weaken the reader or replace a failed provider/tool outcome from an instrumentation callback.
+
 The output contains versioned inputs, sealed AEF and an execution receipt. Raw
 request/response bodies go to local `provider-trial-N.jsonl`; never commit those.
 No HTTP headers or credentials are captured. Review AEF content before sharing it.

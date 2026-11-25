@@ -34,6 +34,41 @@ public sealed class RecordingBoundaryTests
     }
 
     [Fact]
+    public void ToOtlp_IdenticalRepeatedSdkAttribute_ExportsOneExactValueAndDecodes()
+    {
+        using var recording = new ActivityRecording(8);
+        using (var activity = ActivityRecording.Source.StartActivity("negotiated model call")!)
+        {
+            activity.AddTag("openai.api.type", "chat_completions");
+            activity.AddTag("openai.api.type", "chat_completions");
+        }
+        var data = recording.ToOtlp();
+        var span = data["resourceSpans"]![0]!["scopeSpans"]![0]!["spans"]![0]!;
+        Assert.Single(span["attributes"]!.AsArray());
+        var decoded = new OtlpJsonTraceDecoder().Decode(Encoding.UTF8.GetBytes(data.ToJsonString()));
+        Assert.Single(decoded.Resources.Single().Scopes.Single().Spans);
+    }
+
+    [Fact]
+    public void ToOtlp_ConflictingRepeatedAttribute_RefusesRatherThanChoosingAValue()
+    {
+        using var recording = new ActivityRecording(8);
+        using (var activity = ActivityRecording.Source.StartActivity("conflicting tags")!)
+        {
+            activity.AddTag("observed.value", "one");activity.AddTag("observed.value", "two");
+        }
+        Assert.Throws<InvalidOperationException>(() => recording.ToOtlp());
+    }
+
+    [Fact]
+    public void ToOtlp_UnsupportedAttributeType_RefusesWithoutThrowingFromInstrumentation()
+    {
+        using var recording = new ActivityRecording(8);
+        using (var activity = ActivityRecording.Source.StartActivity("unsupported tag")!) activity.AddTag("unsupported", new object());
+        Assert.Throws<InvalidOperationException>(() => recording.ToOtlp());
+    }
+
+    [Fact]
     public void ToOtlp_RecordingBudgetExceeded_RefusesTruncatedExport()
     {
         using var recording = new ActivityRecording(1);

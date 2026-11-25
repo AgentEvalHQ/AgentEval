@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text;
 using AgentEval.Core;
 using AgentEval.MAF;
 using AgentEval.Models;
@@ -13,6 +14,7 @@ using AgentEval.Results;
 using AgentEval.Results.Adapters.Native;
 using AgentEval.Results.Integrity;
 using AgentEval.Results.Json;
+using AgentEval.Results.Observations;
 using AgentEval.Results.Suites;
 using AgentEval.Results.Writing;
 using AgentEval.RecordedTools;
@@ -96,7 +98,10 @@ try
             if (result.Error is not null) root.SetStatus(ActivityStatusCode.Error, result.Error.GetType().Name);
             else root.SetStatus(ActivityStatusCode.Ok);
         }
-        session.AddTraces(recording.ToOtlp());
+        var otlp = recording.ToOtlp();
+        // AEF integrity and OTLP semantic validity are separate checks. Refuse bad telemetry before sealing.
+        _ = new OtlpJsonTraceDecoder().Decode(Encoding.UTF8.GetBytes(otlp.ToJsonString()), deadline.Token);
+        session.AddTraces(otlp);
         session.AddWithTrace(result, caseId, link, passingScore: 100, content: new() { Input = prompt, Expected = answer });
         complete++;
         observations.Add(new { trial = trial + 1, result.Passed, output = result.ActualOutput, errorType = result.Error?.GetType().Name,

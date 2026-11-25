@@ -17,6 +17,7 @@ internal sealed class ActivityRecording : IDisposable
     private readonly object _gate = new();
     private readonly int _limit;
     private bool _overflow;
+    private Exception? _mappingError;
 
     internal ActivityRecording(int limit)
     {
@@ -37,6 +38,8 @@ internal sealed class ActivityRecording : IDisposable
         lock (_gate)
         {
             if (_spans.Count >= _limit) { _overflow = true; return; }
+            try
+            {
             var span = new JsonObject
             {
                 ["traceId"] = a.TraceId.ToHexString(), ["spanId"] = a.SpanId.ToHexString(),
@@ -57,6 +60,13 @@ internal sealed class ActivityRecording : IDisposable
             if (a.ParentSpanId != default) span["parentSpanId"] = a.ParentSpanId.ToHexString();
             if (a.StatusDescription is { } description) span["status"]!["message"] = description;
             _spans.Add((a.Source.Name, a.Source.Version, span));
+            }
+            catch (Exception error) when (error is InvalidOperationException or NotSupportedException)
+            {
+                // Instrumentation callbacks must not replace the actual tool/provider outcome.
+                // Refuse the export explicitly after the invocation instead.
+                _mappingError ??= error;
+            }
         }
     }
 
@@ -64,6 +74,7 @@ internal sealed class ActivityRecording : IDisposable
     {
         lock (_gate)
         {
+            if (_mappingError is not null) throw new InvalidOperationException("Recording attribute mapping failed; refusing incomplete export.", _mappingError);
             if (_overflow) throw new InvalidOperationException("Recording span budget exceeded; refuse silent truncation.");
             return new JsonObject { ["resourceSpans"] = new JsonArray(new JsonObject
             {
@@ -78,8 +89,19 @@ internal sealed class ActivityRecording : IDisposable
     }
 
     private static string Nanos(DateTime utc) => checked((utc.Ticks - DateTime.UnixEpoch.Ticks) * 100).ToString(CultureInfo.InvariantCulture);
-    private static JsonArray Attributes(IEnumerable<KeyValuePair<string, object?>> tags) => new(tags.Where(t => t.Value is not null)
-        .Select(t => (JsonNode)new JsonObject { ["key"] = t.Key, ["value"] = Value(t.Value!) }).ToArray());
+    private static JsonArray Attributes(IEnumerable<KeyValuePair<string, object?>> tags)
+    {
+        var unique = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        foreach (var tag in tags.Where(t => t.Value is not null))
+        {
+            var value = Value(tag.Value!);
+            if (unique.TryGetValue(tag.Key, out var prior) && !JsonNode.DeepEquals(prior, value))
+                throw new InvalidOperationException("Conflicting Activity attribute occurrences cannot be exported as one OTLP value: " + tag.Key);
+            // Negotiation can repeat the same SDK tag on one Activity. Preserve its one exact value.
+            unique[tag.Key] = value;
+        }
+        return new(unique.Select(t => (JsonNode)new JsonObject { ["key"] = t.Key, ["value"] = t.Value }).ToArray());
+    }
     private static JsonObject Value(object value) => value switch
     {
         string s => new() { ["stringValue"] = s }, bool b => new() { ["boolValue"] = b },
