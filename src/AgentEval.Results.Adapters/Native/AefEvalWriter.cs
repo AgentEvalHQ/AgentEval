@@ -356,11 +356,11 @@ public static partial class AefEvalWriter
     // assertions (no name or message: either may quote the expected text or the response). The
     // case's verdict is its own, recorded beside them: Own, with each child weight 0 and not required (§7.5).
     private static (AefResultHandle Handle, AefResult Root) AddCase(AefRunWriter writer, TestResult result, string caseId, int? passingScore, AefNativeContent? content = null, string? judgeModel = null, AefCaseAbsence? absence = null, bool scoreMeasured = true,
-        AefEvalComparisonPolicy? comparison = null, AefContentCapture capture = AefContentCapture.Off)
+        AefEvalComparisonPolicy? comparison = null, AefContentCapture capture = AefContentCapture.Off, AefTraceLink? traceLink = null)
     {
         var (root, children) = MapBaseCase(result, caseId, passingScore, judgeModel, absence, scoreMeasured,
             path => writer.ResultIdOf(caseId, path));
-        root = AefNativeContent.Attach(writer, root, content);
+        root = AefNativeContent.Attach(writer, root with { TraceLink = traceLink }, content);
         root = root with { Ext = AefPromptProvenance.Attach(root.Ext, result.JudgePrompt, content is not null) };
         root = WithComparison(root, comparison, capture, selected: true, passingScore,
             IsMeasured(root.State) ? HarnessAnnotator(result, judgeModel) : null);

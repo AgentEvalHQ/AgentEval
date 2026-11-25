@@ -146,7 +146,45 @@ public static partial class AefEvalWriter
         /// grade nobody measured) or failed with no failed assertion to explain the failure.
         /// </exception>
         public void Add(TestResult result, string caseId, int? passingScore, AefNativeContent? content, IReadOnlyList<AefUsage>? usage,
-            AefCaseAbsence? absence, bool scoreMeasured = true)
+            AefCaseAbsence? absence, bool scoreMeasured = true) =>
+            AddCore(result, caseId, passingScore, content, usage, absence, scoreMeasured, null);
+
+        /// <summary>
+        /// Appends observed OTLP/JSON TracesData before completion. The production writer enforces its
+        /// identity/content rules; closing and sealing verify references. This never converts a legacy
+        /// tool-call list into fabricated spans or changes a completed recording.
+        /// </summary>
+        public void AddTraces(JsonObject tracesData)
+        {
+            EnsureOpen();
+            _writer.AddTraces(tracesData);
+        }
+
+        /// <summary>
+        /// Appends a case or trial linked to its explicitly observed trace/span. The link belongs only
+        /// to that result; children and a multi-trial rollup do not inherit one trial's execution.
+        /// When local recording data is supplied with <see cref="AddTraces"/>, the normal writer
+        /// verification requires the link to resolve within it. Without a recording the link remains
+        /// external, as AEF permits; it is never fetched or replaced by a guessed span.
+        /// </summary>
+        /// <param name="result">The harness result.</param>
+        /// <param name="caseId">The case id.</param>
+        /// <param name="traceLink">The observed supporting trace or exact span.</param>
+        /// <param name="passingScore">The threshold of the measured grade, or null.</param>
+        /// <param name="content">Observed content, written only with content capture on.</param>
+        /// <param name="usage">Observed usage replacing legacy totals for its roles.</param>
+        /// <param name="absence">Explicit absence when the host knows the case was not measured.</param>
+        /// <param name="scoreMeasured">Whether the harness score is a measurement.</param>
+        public void AddWithTrace(TestResult result, string caseId, AefTraceLink traceLink,
+            int? passingScore = null, AefNativeContent? content = null, IReadOnlyList<AefUsage>? usage = null,
+            AefCaseAbsence? absence = null, bool scoreMeasured = true)
+        {
+            ArgumentNullException.ThrowIfNull(traceLink);
+            AddCore(result, caseId, passingScore, content, usage, absence, scoreMeasured, traceLink);
+        }
+
+        private void AddCore(TestResult result, string caseId, int? passingScore, AefNativeContent? content,
+            IReadOnlyList<AefUsage>? usage, AefCaseAbsence? absence, bool scoreMeasured, AefTraceLink? traceLink)
         {
             EnsureOpen();
             ArgumentNullException.ThrowIfNull(result);
@@ -177,7 +215,7 @@ public static partial class AefEvalWriter
             if (_requirePasses is null)
             {
                 var entry = AddCase(_writer, result, caseId, passingScore, content, _options.JudgeModel, absence, scoreMeasured,
-                    comparison, _options.ContentCapture);
+                    comparison, _options.ContentCapture, traceLink);
                 _roots.Add((entry.Handle.ResultId, entry.Root.State));
                 _cases.Add(caseId, (entry.Handle, entry.Root, passingScore));
                 UpdateCaseUsage(caseId, usage);
@@ -188,7 +226,7 @@ public static partial class AefEvalWriter
                 if (!_trials.TryGetValue(caseId, out var trials)) _trials.Add(caseId, trials = []);
                 if (trials.Count >= _plannedTrials) throw new ArgumentException("A case cannot exceed its planned trial count.", nameof(caseId));
                 var line = Line(result, caseId, trials.Count, _options.JudgeModel, absence, scoreMeasured);
-                line = line with { Ext = AefPromptProvenance.Attach(line.Ext, result.JudgePrompt, _options.ContentCapture == AefContentCapture.On) };
+                line = line with { TraceLink = traceLink, Ext = AefPromptProvenance.Attach(line.Ext, result.JudgePrompt, _options.ContentCapture == AefContentCapture.On) };
                 line = WithComparison(line, comparison, _options.ContentCapture, selected: false, passingScore);
                 _writer.AddResult(AefNativeContent.Attach(_writer, line with { Usage = AefNativeUsage.Merge(usage, line.Usage) }, content));
                 trials.Add(result);
