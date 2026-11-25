@@ -1,5 +1,17 @@
 # Verified result content
 
+`Reasoning` additionally exposes the selected result's direct content-addressed
+judge-reasoning reference, when recorded. It does not invent an evidence ID or
+require that reference to also appear in the cited `Content` array. Its digest,
+declared byte count, status and exact UTF-8 text remain separate from the verdict.
+Direct reasoning shares the 64 KiB item and 256 KiB combined text budgets with
+cited content; duplicate previews consume that shared budget. Oversize and binary
+content return typed absence without truncation. Capture-off never supplies text.
+Authorized redaction withholds reasoning even at an earlier view time and when
+the redacted blob remains present. Missing reasoning stays null. The shared
+reader owns all filesystem, seal, privacy and response-budget checks; UI clients
+must not read blobs themselves.
+
 The selected-result query now returns `Content` alongside the original sealed
 JSON and effective decision state. Each item keeps its cited evidence identifier,
 declared kind, digest and explicit preview status. This fixes the read-model gap

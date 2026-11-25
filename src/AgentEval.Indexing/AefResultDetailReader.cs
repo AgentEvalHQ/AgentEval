@@ -25,6 +25,8 @@ public sealed record VerifiedResultDetail(string RunHash, string SnapshotDigest,
     public ImmutableArray<VerifiedEvidenceContent> Content { get; init; } = [];
     /// <summary>The exact number of additional cited references omitted by the content-item limit; never implicit completeness.</summary>
     public int OmittedContentItems { get; init; }
+    /// <summary>Direct recorded judge reasoning, sharing the cited-content 64 KiB item / 256 KiB total text budgets and privacy rules.</summary>
+    public VerifiedJudgeReasoning? Reasoning { get; init; }
 }
 /// <summary>A verified decision declaration, retaining superseded events and independently established assurance.</summary>
 /// <param name="Line">One-based line in the verified overlay event file, not timestamp order.</param>
@@ -81,6 +83,7 @@ public sealed class AefResultDetailReader : IAefResultDetailReader
             if (Encoding.UTF8.GetByteCount(json) > 2 << 20) throw new EvidenceIndexException("page-byte-limit");
             var view = EffectiveView.Compute(folder, documents, chain, at, policy);
             var content = ReadContent(folder, documents, result, view, cancellationToken);
+            var reasoning = ReadReasoning(folder, documents, result, view, content.Remaining, cancellationToken);
             var changed = view.Results.SingleOrDefault(r => r.ResultId == resultId);
             var reviews = view.Reviews.Where(r => r.Target == "run" || r.Target == resultId).ToImmutableArray();
             var events = reviews.Select(r => r.Event).Append(changed?.Event).OfType<string>().ToHashSet(StringComparer.Ordinal);
@@ -105,7 +108,7 @@ public sealed class AefResultDetailReader : IAefResultDetailReader
             cancellationToken.ThrowIfCancellationRequested();
             var detail = new VerifiedResultDetail(expectedRunHash, digest, RequirementEvidenceReader.PolicyDigest(policy), at.ToString(), resultId,
                 json, state, changed?.EffectiveState ?? state, changed?.Event, reviews, assurance, view.UnsealedEvents)
-                { Decisions = decisions.ToImmutable(), Content = content.Items, OmittedContentItems = content.Omitted };
+                { Decisions = decisions.ToImmutable(), Content = content.Items, OmittedContentItems = content.Omitted, Reasoning = reasoning };
             if (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(detail).Length > 2 << 20)
                 throw new EvidenceIndexException("page-byte-limit");
             return detail;
@@ -113,15 +116,14 @@ public sealed class AefResultDetailReader : IAefResultDetailReader
         catch (AefStagingException error) { throw new EvidenceIndexException("snapshot-" + error.Code); }
     }
 
-    private static (ImmutableArray<VerifiedEvidenceContent> Items, int Omitted) ReadContent(
+    private static (ImmutableArray<VerifiedEvidenceContent> Items, int Omitted, int Remaining) ReadContent(
         AefRunFolder folder, AefRunDocuments documents, JsonObject result, EffectiveView view, CancellationToken cancellationToken)
     {
-        if (result["evidence"] is not JsonArray references) return ([], 0);
+        if (result["evidence"] is not JsonArray references) return ([], 0, 256 * 1024);
         var declarations = documents.Evidence.Objects.Select(line => line.Value)
             .ToDictionary(item => AefNode.String(item["evidenceId"])!, StringComparer.Ordinal);
         var items = ImmutableArray.CreateBuilder<VerifiedEvidenceContent>();
         var remaining = 256 * 1024;
-        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
         foreach (var reference in references.Take(32))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -143,26 +145,43 @@ public sealed class AefResultDetailReader : IAefResultDetailReader
                 else
                 {
                     if (blobHash is null) throw new EvidenceIndexException("invalid-sealed-evidence");
-                    var path = AefRunFolder.BlobPath(blobHash);
-                    if (!AefRunFolder.IsBlobPath(path, out _)) throw new EvidenceIndexException("invalid-sealed-evidence");
-                    length = folder.Size(path);
-                    if (length > 64 * 1024 || length > remaining) status = "too-large";
-                    else
-                    {
-                        var bytes = folder.Read(path, 64 * 1024);
-                        remaining -= bytes.Length;
-                        try
-                        {
-                            text = utf8.GetString(bytes);
-                            if (text.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t'))) text = null;
-                            else status = "available";
-                        }
-                        catch (DecoderFallbackException) { text = null; }
-                    }
+                    (status, text, length) = ReadLocalText(folder, blobHash, view, ref remaining, cancellationToken);
                 }
             }
             items.Add(new(id, kind, status, text, digest, length));
         }
-        return (items.ToImmutable(), references.Count - items.Count);
+        return (items.ToImmutable(), references.Count - items.Count, remaining);
+    }
+
+    private static VerifiedJudgeReasoning? ReadReasoning(AefRunFolder folder, AefRunDocuments documents,
+        JsonObject result, EffectiveView view, int remaining, CancellationToken cancellationToken)
+    {
+        if (result["reasoning"] is not JsonObject declaration) return null;
+        var digest = AefNode.String(declaration["blob"])!;
+        var declaredBytes = checked((long)AefNode.Number(declaration["bytes"])!.Value);
+        var hash = digest[7..];
+        if (view.Withheld.Contains(hash, StringComparer.Ordinal)) return new(digest, declaredBytes, "withheld", null);
+        if (AefNode.String(documents.Run?["contentCapture"]) != "on") return new(digest, declaredBytes, "capture-off", null);
+        var content = ReadLocalText(folder, hash, view, ref remaining, cancellationToken);
+        return new(digest, declaredBytes, content.Status, content.Text);
+    }
+
+    private static (string Status, string? Text, long? Bytes) ReadLocalText(AefRunFolder folder,
+        string hash, EffectiveView view, ref int remaining, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (view.Withheld.Contains(hash, StringComparer.Ordinal)) return ("withheld", null, null);
+        var path = AefRunFolder.BlobPath(hash);
+        if (!AefRunFolder.IsBlobPath(path, out _)) throw new EvidenceIndexException("invalid-sealed-evidence");
+        var length = folder.Size(path);
+        if (length > 64 * 1024 || length > remaining) return ("too-large", null, length);
+        var bytes = folder.Read(path, 64 * 1024); remaining -= bytes.Length;
+        try
+        {
+            var text = new UTF8Encoding(false, true).GetString(bytes);
+            if (!text.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t'))) return ("available", text, length);
+        }
+        catch (DecoderFallbackException) { }
+        return ("not-text", null, length);
     }
 }
