@@ -3,6 +3,7 @@
 // Licensed under the MIT License.
 
 using System.Security.Cryptography;
+using System.Text;
 using AgentEval.Indexing;
 using AgentEval.Results;
 using AgentEval.Results.Requirements;
@@ -110,6 +111,24 @@ public sealed partial class ComparisonQueryServiceTests
         var missing=service.Preview(request with{Intent=request.Intent with{Kind=AefOverlayKind.Acknowledge,Target=new(){Requirement="REQ-missing"}}});
         Assert.Equal(QueryState.NotFound,missing.State);Assert.Equal("decision-requirement-not-found",missing.Code);SameDecisionFiles(before,run.Directory);
         var stale=service.Preview(request with{SnapshotDigest=new string('f',64)});Assert.Equal(QueryState.StaleCursor,stale.State);SameDecisionFiles(before,run.Directory);
+    }
+
+    [Theory] [InlineData(false)] [InlineData(true)]
+    public void Decisions_ConfiguredRequirement_BindsCatalogueAndSeparatesPredictedAndVerifiedAuthority(bool trusted)
+    {
+        var run=Write("catalogue");var request=DecisionRequest(run,"catalogue",AefOverlayKind.Waive);
+        var catalogue=new RequirementCatalogueReader().Read(Encoding.UTF8.GetBytes("""
+            {"schemaVersion":"1.0","requirements":[{"id":"team:quality","selector":{"lane":"main","metric":"score","path":"case/metrics/score"},"acceptance":{"kind":"threshold","operator":">=","value":0.8},"aggregation":{"kind":"all","missing":"not_measured"},"freshnessSeconds":86400,"allowEffectiveOverrides":false}]}
+            """));
+        using var key=EcdsaP256Signer.Generate();var policy=trusted?new TrustPolicy([new TrustedKey("local-reviewer",key.PublicKey,["requirements:waive:team:quality"])]):TrustPolicy.Empty;
+        var journal=new AefDecisionJournal(policy,key,new DecisionClock());
+        var service=new DecisionCommandService(new SqliteEvidenceSourceLookup(Options),new SuiteIdentityReader(),journal,[Root],catalogue);
+        request=request with{Intent=request.Intent with{Target=new(){Requirement="team:quality"}}};var before=DecisionHashes(run.Directory);
+        var preview=service.Preview(request).Data!;Assert.Equal(trusted,preview.Preview.ExpectedRequirementWaiverAuthorized);SameDecisionFiles(before,run.Directory);
+        var otherCatalogue=new DecisionCommandService(new SqliteEvidenceSourceLookup(Options),new SuiteIdentityReader(),journal,[Root]);
+        Assert.Equal(QueryState.InvalidRequest,otherCatalogue.Record(preview).State);SameDecisionFiles(before,run.Directory);
+        var recorded=service.Record(preview);Assert.Equal(QueryState.Available,recorded.State);Assert.Equal(trusted,recorded.Data!.Receipt.RequirementWaiverAuthorized);
+        var now=DecisionHashes(run.Directory);foreach(var f in before)Assert.Equal(f.Value,now[f.Key]);
     }
 
     [Fact]

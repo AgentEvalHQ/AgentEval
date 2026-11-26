@@ -1,0 +1,91 @@
+# Local decision previews and recording
+
+The shared local authoring services reuse the existing AEF verifier, bounded owned
+snapshots, overlay writer and effective-view rules. They append decisions to a
+sealed run; original results, measurements and producer gate decisions remain
+sealed facts. This adds application services and CLI behavior without changing
+the AEF schemas or conformance corpus.
+
+`IAefDecisionJournal` owns a bounded preview/append/seal transaction for an
+explicit local directory. `IDecisionCommandService` adds configured-root,
+source/index, declared subject/version, view-time and catalogue binding for
+native hosts. Studio calls that public command service in-process.
+
+```mermaid
+flowchart LR
+    CLI[Explicit aef decide command] --> Journal[IAefDecisionJournal]
+    Native[Native decision editor] --> Command[IDecisionCommandService]
+    Command --> Source[Existing configured source and identity readers]
+    Command --> Journal
+    Journal --> Existing[Owned snapshot, verifier, overlay writer, effective view]
+```
+
+The supported action kinds are `approve`, `reject`, `override`, `adjudicate`,
+`acknowledge`, `accept_baseline` and `waive`. Existing AEF target/state rules
+apply. Every local command requires an explicit identity and reason. Identity is
+bounded to 256 characters, reason to 4096 and target identifiers to 1024. Invalid
+Unicode is refused rather than replaced. Blob privacy actions and annotations
+remain separate workflows.
+
+Preview captures and verifies bounded owned temporary bytes without changing the
+source evidence, overlay journal or index. Its immutable capability lasts five
+minutes and can be recorded only by its originating journal for the same local
+directory. It is an in-process capability; displaying its JSON does not create a
+portable authorization token. A native preview also carries an immutable host
+scope for the exact source, index generation, subject/version, view and configured
+catalogue. Changed scope, source bytes, target, policy, signer or expiry refuse
+the write. A new profile/service requires a new preview.
+
+Record rechecks authority and the full source snapshot immediately before
+appending. Event time is assigned at Record, independently of the inspected
+effective-view time. A decision recorded after a past view remains outside that
+view until the user explicitly advances it; recording never rewrites view time.
+Cancellation is honored before append. Once append begins, the service completes
+verification and reports a committed receipt or an uncertain write; it does not
+cancel into an automatic retry.
+
+Writers using this service coordinate the complete transaction with a named
+mutex keyed by the normalized absolute directory in the operating-system mutex
+namespace. Direct low-level writers, path aliases outside that naming boundary,
+external editors and different OS namespaces do not acquire that mutex. Local
+storage ownership remains required. Verification checks observed changes and
+refuses unsealed tails rather than adopting or repairing them.
+
+If append or signing fails, forensic bytes may remain. `AefDecisionException`
+exposes a stable path-free code and `WriteMayHaveOccurred`. The configured command
+adapter maps that case to `decision-write-incomplete`, with no replacement
+receipt. Inspect and verify the journal before any explicit recovery. Successful
+recording returns the event/batch, unchanged base hash and before/after snapshot
+digests. If the index changes after commit, the receipt is retained with
+`SourceStillCurrent=false`; refresh the original selection rather than retrying.
+
+Signing configuration is host-owned. Neither an event's signed claim nor a local
+identity input establishes team authentication. Preview distinguishes the signing
+claim, configured key trust, predicted reader assurance and predicted scoped
+requirement-waiver authority. Receipt reports the actual verified assurance and
+authority. An untrusted/self-attested requirement waiver can be an attributed
+recorded event while remaining unauthorized for requirement status. A waiver does
+not replace a numeric measurement. The configured adapter accepts only known
+catalogue requirements.
+
+The CLI uses the same journal:
+
+```powershell
+agenteval aef decide ./run --kind acknowledge --by reviewer-1 --reason 'Reviewed the recorded evidence' --preview --json
+```
+
+After inspecting the preview, an explicit command can bind all reviewed bytes:
+
+```powershell
+agenteval aef decide ./run --kind acknowledge --by reviewer-1 --reason 'Reviewed the recorded evidence' --expect-run-hash <runHash> --expect-snapshot <snapshotDigest> --expect-policy <policyDigest> --json
+```
+
+`--key` supplies a local P-256 signing key and `--policy` an explicit reader trust
+policy. Key material and key-file paths are absent from preview/receipt reports.
+`--expires` is required only for waivers; `--state` is required only for
+override/adjudicate. Acknowledgement and baseline acceptance are recorded events;
+the journal itself does not choose a comparison pair or a baseline policy.
+
+The shared backend/CLI foundation does not establish native editor/inbox,
+installed application, human usability, full Mission Control or release
+acceptance. Those retain their separate implementation and evidence gates.
