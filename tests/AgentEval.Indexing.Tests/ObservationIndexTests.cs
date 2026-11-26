@@ -4,6 +4,7 @@
 
 using System.Text;
 using System.Text.Json;
+using System.Security.Cryptography;
 using AgentEval.Results.Observations;
 
 namespace AgentEval.Indexing.Tests;
@@ -36,6 +37,101 @@ public sealed class ObservationIndexTests : IDisposable
         command.Parameters.Clear(); Assert.Equal("GATEKEEPER", command.ExecuteScalar());
         command.CommandText = "SELECT count(*) FROM evaluation_runs";
         Assert.Equal(0L, command.ExecuteScalar());
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1L)]
+    [InlineData(2L)]
+    [InlineData(3L)]
+    [InlineData(4L)]
+    [InlineData(5L)]
+    [InlineData(-1L)]
+    public void Import_DeclaredDetailLevel_DefaultOffStoreAndIndexPreserveTypedStateAndSource(long level)
+    {
+        // Synthetic ingest/storage check; no actual producer or evaluation acceptance claim.
+        var original = Batch(); var resource = original.Resources[0]; var scope = resource.Scopes[0];
+        var span = scope.Spans[0] with { Attributes = [.. scope.Spans[0].Attributes,
+            new(OtlpSpanDetailLevels.AttributeName, new OtlpValue.Integer(level))] };
+        var batch = original with { Resources = [resource with { Scopes = [scope with { Spans = [span] }] }] };
+        var valid = level is >= 0 and <= 4;
+        using var store = Store();
+        var receipt = store.Accept(batch);
+        var record = store.Read(receipt.Id);
+        Assert.Equal("otlp-content/3", record.Content.Revision);
+        var storedSpan = Assert.Single(Assert.Single(record.Sessions).Members).Span;
+        Assert.Equal("otlp-normalization/3", storedSpan.MappingRevision);
+        var field = storedSpan.Field(OtlpSpanDetailLevels.FieldName);
+        Assert.Equal(valid ? OtlpFieldState.Present : OtlpFieldState.Invalid, field.State);
+        Assert.Equal(valid ? new OtlpValue.Integer(level) : null, field.Value);
+        Assert.Equal(OtlpSpanDetailLevels.Profile, Assert.Single(field.Sources).Profile);
+        Assert.Equal(new OtlpValue.Integer(level), span.Attributes.Single(a => a.Key == OtlpSpanDetailLevels.AttributeName).Value);
+        Assert.Equal(valid ? 0 : 1, record.Content.Removals.InvalidValues);
+        var recordPath = Path.Combine(_root, "observations", "records", receipt.Id + ".json");
+        var bytes = File.ReadAllBytes(recordPath);
+        using var writer = Writer();
+        var indexer = new OtlpObservationIndexer(writer);
+        Assert.True(indexer.Import("detail-levels", store).Complete);
+        var repeat = indexer.Import("detail-levels", store);
+        Assert.True(repeat.Complete); Assert.Equal(1, repeat.Unchanged); Assert.Equal(0, repeat.Changed);
+        using var connection = SqliteEvidenceIndexSchema.Open(Database, 1);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT state,integer_value,sources_json FROM observed_fields WHERE field_name='detail.level'";
+        using (var reader = command.ExecuteReader())
+        {
+            Assert.True(reader.Read()); Assert.Equal(valid ? "Present" : "Invalid", reader.GetString(0));
+            if (valid) Assert.Equal(level, reader.GetInt64(1)); else Assert.True(reader.IsDBNull(1));
+            using var sources = JsonDocument.Parse(reader.GetString(2));
+            var source = Assert.Single(sources.RootElement.EnumerateArray());
+            Assert.Equal("span", source.GetProperty("Location").GetString());
+            Assert.Equal(OtlpSpanDetailLevels.AttributeName, source.GetProperty("Attribute").GetString());
+            Assert.Equal(OtlpSpanDetailLevels.Profile, source.GetProperty("Profile").GetString());
+            if (valid) Assert.Equal(level, source.GetProperty("Integer").GetInt64());
+            else Assert.Equal(JsonValueKind.Null, source.GetProperty("Integer").ValueKind);
+            Assert.False(reader.Read());
+        }
+        command.CommandText = "SELECT count(*) FROM evaluation_runs";
+        Assert.Equal(0L, command.ExecuteScalar());
+        Assert.Equal(bytes, File.ReadAllBytes(recordPath));
+    }
+
+    [Theory]
+    [InlineData("off", "31332d5a23ec5848320d7fa5ae39a9193b3e9d83c67f7f4c404d81a674a1574c")]
+    [InlineData("on", "58891c500b5e88822e6f2393fe7b2654edf4489eeb3bec44cea846311ee81b1f")]
+    public void Import_OriginalV2Observation_DoesNotBackfillDetailLevelOrRelabelStoredProvenance(string capture, string hash)
+    {
+        // Actual persisted bytes produced by the prior library; synthetic telemetry, not provider evidence.
+        using var stream = typeof(ObservationIndexTests).Assembly.GetManifestResourceStream(
+            "AgentEval.Indexing.Tests.Fixtures.OtlpV2." + capture + ".json")!;
+        using var buffer = new MemoryStream(); stream.CopyTo(buffer); var bytes = buffer.ToArray();
+        Assert.Equal(hash, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
+        var root = Path.Combine(_root, "observations");
+        Directory.CreateDirectory(Path.Combine(root, "records"));
+        File.WriteAllBytes(Path.Combine(root, ".observations-version"), "1\n"u8.ToArray());
+        var id = "batch-" + hash; var path = Path.Combine(root, "records", id + ".json");
+        File.WriteAllBytes(path, bytes);
+        using var store = Store(); var record = store.Read(id);
+        Assert.Equal("otlp-content/2", record.Content.Revision);
+        var span = Assert.Single(Assert.Single(record.Sessions).Members).Span;
+        Assert.Equal("otlp-normalization/2", span.MappingRevision);
+        Assert.Equal(OtlpFieldState.Missing, span.Field(OtlpSpanDetailLevels.FieldName).State);
+        var attributes = record.Content.Batch.Resources[0].Scopes[0].Spans[0].Attributes;
+        Assert.Equal(capture == "on", attributes.Any(a => a.Key == OtlpSpanDetailLevels.AttributeName));
+        using var writer = Writer();
+        var indexer = new OtlpObservationIndexer(writer);
+        Assert.True(indexer.Import("legacy", store).Complete);
+        Assert.Equal(1, indexer.Import("legacy", store).Unchanged);
+        using var connection = SqliteEvidenceIndexSchema.Open(Database, 1);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT content_revision FROM observation_batches";
+        Assert.Equal("otlp-content/2", command.ExecuteScalar());
+        command.CommandText = "SELECT mapping_revision FROM observed_spans";
+        Assert.Equal("otlp-normalization/2", command.ExecuteScalar());
+        command.CommandText = "SELECT count(*) FROM observed_fields WHERE field_name='detail.level'";
+        Assert.Equal(0L, command.ExecuteScalar());
+        command.CommandText = "SELECT count(*) FROM evaluation_runs";
+        Assert.Equal(0L, command.ExecuteScalar());
+        Assert.Equal(bytes, File.ReadAllBytes(path));
     }
 
     private const string TestTraceId = "0123456789abcdef0123456789abcdef"; // DevSkim: ignore DS173237 - synthetic OTLP trace identity, not a credential

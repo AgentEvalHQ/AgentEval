@@ -40,7 +40,7 @@ public interface IOtlpTraceNormalizer
 public sealed class OtlpTraceNormalizer : IOtlpTraceNormalizer
 {
     /// <summary>Application mapping policy version, not a claim about the producer's convention version.</summary>
-    public const string Revision = "otlp-normalization/2";
+    public const string Revision = "otlp-normalization/3";
     private readonly OtlpIngestionLimits _limits;
     /// <summary>Creates a normalizer with validated limits shared with decoding.</summary>
     public OtlpTraceNormalizer(OtlpIngestionLimits? limits = null)
@@ -101,9 +101,7 @@ public sealed class OtlpTraceNormalizer : IOtlpTraceNormalizer
                 Visit();
                 if (!keys.Add(attribute.Key)) throw new OtlpIngestionException("malformed", "duplicate attribute in normalization input");
                 if (!mappings.TryGetValue(attribute.Key, out var mapping)) continue;
-                string? issue = mapping.Count
-                    ? attribute.Value is OtlpValue.Integer number ? number.Value < 0 ? "negative-count" : null : "expected-integer"
-                    : attribute.Value is OtlpValue.Text text ? string.IsNullOrWhiteSpace(text.Value) ? "empty-string" : null : "expected-string";
+                var issue = mapping.Issue(attribute.Value);
                 if (attribute.Value is OtlpValue.Text value && Encoding.UTF8.GetByteCount(value.Value) > _limits.MaxValueBytes) throw Limit();
                 if (!output.TryGetValue(mapping.Target, out var sources)) output[mapping.Target] = sources = [];
                 sources.Add(new(location, attribute.Key, mapping.Profile, issue is null ? attribute.Value : null, issue));

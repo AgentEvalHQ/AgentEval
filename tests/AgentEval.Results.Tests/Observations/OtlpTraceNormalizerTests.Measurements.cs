@@ -14,7 +14,7 @@ public sealed partial class OtlpTraceNormalizerTests
         var batch = Batch(Count("agenteval.cost.nano_usd", -1), Count("agenteval.turn.index", 0),
             Count("agenteval.time_to_first_token_ns", 9007199254740993), Text("agenteval.span.role", "GATEKEEPER"));
         var snapshot = new OtlpContentPolicy().Apply(batch);
-        Assert.Equal("otlp-content/2", snapshot.Revision);
+        Assert.Equal("otlp-content/3", snapshot.Revision);
         Assert.Equal(1, snapshot.Removals.InvalidValues);
         var span = Assert.Single(new OtlpTraceNormalizer().Normalize(snapshot.Batch));
         Assert.Equal(OtlpFieldState.Invalid, span.Field("cost.nano_usd").State);
@@ -39,7 +39,7 @@ public sealed partial class OtlpTraceNormalizerTests
     {
         var span = Normalize(Count(attribute, value));
         var field = span.Field(target);
-        Assert.Equal("otlp-normalization/2", span.MappingRevision);
+        Assert.Equal("otlp-normalization/3", span.MappingRevision);
         Assert.Equal(OtlpFieldState.Present, field.State);
         Assert.Equal(new OtlpValue.Integer(value), field.Value);
         var source = Assert.Single(field.Sources);

@@ -9,6 +9,10 @@ is also advanced to `otlp-content/2`. Default-off capture retains these explicit
 structural fields while keeping invalid content masked. Old stored projections
 keep both original revision identifiers and are never relabelled or rewritten.
 
+The current application/content revisions are 3, adding the independent
+[declared detail-level profile](trace-detail-levels.md). The measurement profile
+remains `agenteval-trace-measurements/1`; its units and semantics are unchanged.
+
 | Producer attribute | Canonical field | Meaning and wire type |
 |---|---|---|
 | `agenteval.span.role` | `span.role` | Explicit string such as `JUDGE`, `EVALUATOR` or `GATEKEEPER`; consensus with `openinference.span.kind` is exact. |

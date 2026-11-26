@@ -13,4 +13,7 @@
     <ProjectReference Include="../../src/AgentEval.Indexing/AgentEval.Indexing.csproj" />
     <ProjectReference Include="../../src/AgentEval.DataLoaders/AgentEval.DataLoaders.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Fixtures/OtlpV2/*.json" />
+  </ItemGroup>
 </Project>

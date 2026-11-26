@@ -29,7 +29,7 @@ public interface IOtlpContentPolicy
 public sealed class OtlpContentPolicy : IOtlpContentPolicy
 {
     /// <summary>Version of the structural allowlist and omission semantics.</summary>
-    public const string Revision = "otlp-content/2";
+    public const string Revision = "otlp-content/3";
 
     /// <inheritdoc />
     public OtlpContentSnapshot Apply(OtlpTraceBatch batch, OtlpContentCapture capture = OtlpContentCapture.Off,
@@ -98,8 +98,7 @@ public sealed class OtlpContentPolicy : IOtlpContentPolicy
                 if (!mappings.TryGetValue(attribute.Key, out var mapping)) { attributes++; continue; }
                 // Retain invalid-field evidence without retaining its arbitrary content. Empty is never valid
                 // for either mapped type, so subsequent normalization cannot silently upgrade it to missing.
-                var valid = mapping.Count ? attribute.Value is OtlpValue.Integer { Value: >= 0 }
-                    : attribute.Value is OtlpValue.Text text && !string.IsNullOrWhiteSpace(text.Value);
+                var valid = mapping.Issue(attribute.Value) is null;
                 if (!valid) invalid++;
                 output.Add(valid ? attribute : attribute with { Value = new OtlpValue.Empty() });
             }
