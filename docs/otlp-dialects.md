@@ -18,6 +18,12 @@ identical attribute semantics or default export configuration.
 
 ## Versioned mapping policy
 
+The current application revision is `otlp-normalization/2`. It retains the first
+revision's mappings and adds the explicitly named
+[AgentEval trace measurement profile](trace-measurements.md): integer-unit cost,
+producer turn/first-token reports and runtime finding/role provenance. These are
+AgentEval extension names, not newly attributed OTel GenAI standard fields.
+
 The first mapping revision is `otlp-normalization/1`. It recognizes explicit
 field families, not guessed framework names or parsed span-name conventions:
 

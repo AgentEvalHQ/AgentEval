@@ -8,7 +8,7 @@ using AgentEval.Results.Observations;
 
 namespace AgentEval.Results.Tests.Observations;
 
-public sealed class OtlpTraceNormalizerTests
+public sealed partial class OtlpTraceNormalizerTests
 {
     private const string TestTraceId = "0123456789abcdef0123456789abcdef"; // DevSkim: ignore DS173237 - synthetic OTLP trace identity, not a credential
 

@@ -40,7 +40,7 @@ public interface IOtlpTraceNormalizer
 public sealed class OtlpTraceNormalizer : IOtlpTraceNormalizer
 {
     /// <summary>Application mapping policy version, not a claim about the producer's convention version.</summary>
-    public const string Revision = "otlp-normalization/1";
+    public const string Revision = "otlp-normalization/2";
     private readonly OtlpIngestionLimits _limits;
     /// <summary>Creates a normalizer with validated limits shared with decoding.</summary>
     public OtlpTraceNormalizer(OtlpIngestionLimits? limits = null)
