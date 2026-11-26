@@ -118,6 +118,58 @@ public sealed class AefEvalRecordingTests : IDisposable
 
     private static TestResult Result(bool passed) => new() { TestName = "controlled", Passed = passed, Score = passed ? 100 : 0, ActualOutput = "done" };
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AddMetrics_ExplicitJudgeSpan_RetainsStructuralLinkAndIndependentCaseRoot(bool capture)
+    {
+        const string judge = "1111111111111111";
+        using var session = AefEvalWriter.Start(_out, Options(capture), Start);
+        session.AddTraces(Recording(Trace, Span));
+        session.AddTraces(Recording(Trace, judge));
+        session.AddWithTrace(Result(true), "c1", new(Trace, Span));
+        session.AddMetrics("c1", [AgentEval.Core.MetricResult.Pass("llm_quality", 90)],
+            new Dictionary<string, AefTraceLink> { ["llm_quality"] = new(Trace, judge) });
+        var (directory, _) = session.Complete(Start.AddSeconds(2));
+        var lines = AefTestRuns.Results(directory);
+        var metric = Assert.Single(lines, l => (string?)l["path"] == "case/metrics/llm_quality");
+        Assert.Equal(Trace, (string?)metric["traceLink"]?["traceId"]);
+        Assert.Equal(judge, (string?)metric["traceLink"]?["spanId"]);
+        var root = Assert.Single(lines, l => (string?)l["path"] == "case");
+        Assert.Equal(Span, (string?)root["traceLink"]?["spanId"]);
+        Assert.Equal("passed", (string?)root["state"]);
+        Assert.Equal(AefOutcome.Intact, AefRunVerifier.Verify(directory).Outcome);
+        if (AefTestRuns.ReferenceVerify(directory) is { } reference) Assert.Equal("intact", (string?)reference["outcome"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AddMetrics_UnknownKeyOrNullLink_RefusesBeforeAppendingAnyMetric(bool nullLink)
+    {
+        using var session = AefEvalWriter.Start(_out, Options(false), Start);
+        session.AddWithTrace(Result(true), "c1", new(Trace, Span));
+        Assert.Throws<ArgumentException>(() => session.AddMetrics("c1", [AgentEval.Core.MetricResult.Pass("code_quality", 90)],
+            new Dictionary<string, AefTraceLink> { [nullLink ? "code_quality" : "wrong-key"] = nullLink ? null! : new(Trace, Span) }));
+        session.AddMetrics("c1", [AgentEval.Core.MetricResult.Pass("code_quality", 90)]);
+        var (directory, _) = session.Complete(Start.AddSeconds(1));
+        var metric = Assert.Single(AefTestRuns.Results(directory), l => (string?)l["path"] == "case/metrics/code_quality");
+        Assert.Null(metric["traceLink"]); // Existing overload never guesses the case's link.
+        Assert.Equal(AefOutcome.Intact, AefRunVerifier.Verify(directory).Outcome);
+    }
+
+    [Fact]
+    public void AddMetrics_UnrecordedJudgeSpan_RefusesCompletionRatherThanSealingAnIncorrectLink()
+    {
+        using var session = AefEvalWriter.Start(_out, Options(false), Start);
+        session.AddTraces(Recording(Trace, Span));
+        session.AddWithTrace(Result(true), "c1", new(Trace, Span));
+        session.AddMetrics("c1", [AgentEval.Core.MetricResult.Pass("llm_quality", 90)],
+            new Dictionary<string, AefTraceLink> { ["llm_quality"] = new(Trace, "1111111111111111") });
+        Assert.Throws<AefInputException>(() => session.Complete(Start.AddSeconds(1)));
+        Assert.False(File.Exists(Path.Combine(session.Directory, "seal.json")));
+    }
+
     private static AefEvalRunOptions Options(bool capture) => new()
     {
         SubjectRef = "agent:recorded-tools", SubjectVersion = "test-v1", SubjectKind = AefSubjectKind.Agent,

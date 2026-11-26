@@ -259,12 +259,23 @@ public static partial class AefEvalWriter
         }
 
         /// <summary>Appends named metric results for an already recorded single-run case, preserving its own verdict.</summary>
-        public void AddMetrics(string caseId, IReadOnlyList<MetricResult> metrics)
+        public void AddMetrics(string caseId, IReadOnlyList<MetricResult> metrics) => AddMetrics(caseId, metrics, null);
+
+        /// <summary>Appends named metrics with explicit supporting trace/span references. Structural links are retained
+        /// with content capture off; omitted links are never inferred from the case, metric name or timestamps.</summary>
+        /// <param name="caseId">An already recorded single-run case.</param>
+        /// <param name="metrics">New named metric results.</param>
+        /// <param name="traceLinks">Optional exact references keyed by metric name. Every key must name a metric in this append.</param>
+        public void AddMetrics(string caseId, IReadOnlyList<MetricResult> metrics, IReadOnlyDictionary<string, AefTraceLink>? traceLinks)
         {
             EnsureOpen();
             ArgumentNullException.ThrowIfNull(metrics);
             if (!_cases.TryGetValue(caseId, out var entry))
                 throw new ArgumentException("Named metrics require an already recorded single-run case.", nameof(caseId));
+            if (traceLinks is not null)
+                foreach (var link in traceLinks)
+                    if (link.Value is null || !metrics.Any(metric => string.Equals(metric.MetricName, link.Key, StringComparison.Ordinal)))
+                        throw new ArgumentException("Expected: non-null structural links for metrics in this append. Actual: an unknown metric key or null link. Suggestions: use the exact metric name and observed span reference. Because: a judge link cannot silently bind another result.", nameof(traceLinks));
             foreach (var metric in metrics)
             {
                 if (_caseMetrics.Contains((caseId, metric.MetricName)))
@@ -277,7 +288,11 @@ public static partial class AefEvalWriter
                     _writer.SetMetrics(_metrics);
                 }
                 var child = MetricChild(caseId, metric, _options.MetricJudgeModel ?? _options.JudgeModel);
-                child = child with { Ext = AefPromptProvenance.Attach(child.Ext, metric.JudgePrompt, _options.ContentCapture == AefContentCapture.On) };
+                child = child with
+                {
+                    TraceLink = traceLinks is not null && traceLinks.TryGetValue(metricId, out var traceLink) ? traceLink : null,
+                    Ext = AefPromptProvenance.Attach(child.Ext, metric.JudgePrompt, _options.ContentCapture == AefContentCapture.On)
+                };
                 if (_options.ContentCapture == AefContentCapture.On && metric.Explanation is { } explanation)
                     child = AefNativeContent.Attach(_writer, child,
                         metric.Measured && metric.ModelGraded != false && metricId.StartsWith("llm_", StringComparison.Ordinal)

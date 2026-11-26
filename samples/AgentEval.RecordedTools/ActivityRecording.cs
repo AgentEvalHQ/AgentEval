@@ -24,7 +24,7 @@ internal sealed class ActivityRecording : IDisposable
         _limit = limit;
         _listener = new ActivityListener
         {
-            ShouldListenTo = s => s.Name is SourceName or RecordedToolAgent.TelemetrySourceName,
+            ShouldListenTo = s => s.Name is SourceName or RecordedToolAgent.TelemetrySourceName or AgentEval.MAF.Gatekeeper.GatekeeperInstrumentation.ActivitySourceName,
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
             SampleUsingParentId = (ref ActivityCreationOptions<string> _) => ActivitySamplingResult.AllDataAndRecorded,
             ActivityStopped = Stopped,

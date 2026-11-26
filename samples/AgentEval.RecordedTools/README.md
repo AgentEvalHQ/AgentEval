@@ -43,3 +43,29 @@ The process exits 0 for a complete, intact run even if a measured evaluation fai
 Read result states and the recorded gate for the domain outcome. An interrupted
 or failed producer exits 3 and keeps its evidence. Source/headless replay checks
 and native installed/OS/human acceptance are separate from this real production.
+
+## Record actual runtime enforcement and a model judge
+
+`--runtime <new-absolute-ignored-output>` is a separate opt-in mode. Read
+`runtime-expected.json` first. It reuses the existing target/local tools, adds
+`UseGatekeeper(Terminate)` with `ForbiddenToolGate`, and invokes the existing
+`AnswerCorrectnessMetric` through a separately bounded configured-provider client.
+The two cases allow doubling, then block it. Domain completion, actual tool-body
+execution, runtime findings and the LLM judge keep separate results. No observed
+block means enforcement is NotMeasured; a tool body that never ran alone proves
+no enforcement. Unreadable/failed judge replies also remain NotMeasured.
+
+The producer retains the actual Gatekeeper source and explicit JUDGE wrapper;
+nested chat activities remain Model spans. Named metrics cite their exact
+observed judge/finding references through the incremental writer. A case wrapper
+without a semantic role stays unclassified. The target invocation declares its
+single actual user turn as index zero. Cost and first-token timing are absent:
+nonstreaming response latency is not first-token timing and no price is inferred.
+
+Maximum execution: two sequential cases, 18 actual HTTP requests overall, 128
+output tokens per request, 90 seconds per case and 210 seconds per process. SDK
+retries/redirects are disabled; reasoning negotiation and judge parse retries
+stay inside these caps. The expected domain gate can fail while runtime
+enforcement works. Exit zero means completed/intact production, not acceptance
+of every recorded hypothesis. Raw bodies stay ignored. Retain actual AEF and
+outcomes if the model does not attempt the blocked tool or the provider fails.

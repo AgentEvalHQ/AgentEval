@@ -11,6 +11,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Update="expected.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="runtime-expected.json" CopyToOutputDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="AgentEval.RecordedTools.Tests" />
   </ItemGroup>
 </Project>
