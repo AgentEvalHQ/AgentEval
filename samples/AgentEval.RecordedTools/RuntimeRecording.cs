@@ -91,7 +91,7 @@ internal static class RuntimeRecording
                         invocation.SetTag("agenteval.turn.index", 0L); // The one actual submitted user turn, not a trial/model-call ordinal.
                         result = await new MAFEvaluationHarness(verbose: false).RunEvaluationAsync(new MAFAgentAdapter(agent),
                             new TestCase { Id = caseId, Name = caseId, Input = prompt, ExpectedOutputContains = answer },
-                            new EvaluationOptions { TrackTools = true, TrackPerformance = true, EvaluateResponse = false, ModelName = settings.Model, Verbose = false }, cancellation.Token);
+                            TargetOptions(settings.Model), cancellation.Token);
                         var exactAnswer = result.Error is null && string.Equals(result.ActualOutput?.Trim(), answer, StringComparison.Ordinal);
                         result.AssertionResults = [exactAnswer ? AssertionResult.Pass("exact-domain-answer") : AssertionResult.Fail("exact-domain-answer", "Expected: the predeclared answer 42. Actual: the retained response differs or invocation failed. Suggestions: inspect the actual refusal and runtime finding. Because: domain completion is separate from runtime enforcement.")];
                         result.Passed = exactAnswer; result.Score = exactAnswer ? 100 : 0;
@@ -146,6 +146,13 @@ internal static class RuntimeRecording
 
     private static Activity Begin(string name) => ActivityRecording.Source.StartActivity(name)
         ?? throw new InvalidOperationException("Expected: a sampled producer Activity. Actual: no Activity. Suggestions: subscribe the recording source. Because: exact evidence references require recorded identities.");
+
+    // Track observed usage while explicitly withholding rates. Writer CostPolicy controls metadata, not harness pricing.
+    internal static EvaluationOptions TargetOptions(string model) => new()
+    {
+        TrackTools = true, TrackPerformance = true, EvaluateResponse = false, ModelName = model, Verbose = false,
+        PricingResolver = _ => null,
+    };
 
     internal static MetricResult Enforcement(bool blockExpected, int executedBodies, int observedBlocks) => blockExpected && observedBlocks == 0
         ? MetricResult.NotMeasured("code_runtime_enforcement", NotMeasuredCause.MissingInput, "No actionable block was observed; absence of tool execution alone does not prove enforcement.")

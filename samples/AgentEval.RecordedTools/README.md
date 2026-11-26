@@ -61,6 +61,11 @@ observed judge/finding references through the incremental writer. A case wrapper
 without a semantic role stays unclassified. The target invocation declares its
 single actual user turn as index zero. Cost and first-token timing are absent:
 nonstreaming response latency is not first-token timing and no price is inferred.
+The runtime mode explicitly returns no rate from the harness's invocation-owned
+`PricingResolver`, preserving observed tokens/model and unpriced availability.
+Setting the writer's `CostPolicy` to null alone does not disable earlier harness
+estimation; the original v1 recording exposed that distinction and remains valid
+historical evidence with its separately labelled legacy estimates.
 
 Maximum execution: two sequential cases, 18 actual HTTP requests overall, 128
 output tokens per request, 90 seconds per case and 210 seconds per process. SDK
