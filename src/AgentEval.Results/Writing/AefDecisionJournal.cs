@@ -4,8 +4,10 @@
 
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Nodes;
 using AgentEval.Results.Ingestion;
 using AgentEval.Results.Integrity;
+using AgentEval.Results.Json;
 using AgentEval.Results.Requirements;
 using AgentEval.Results.Runs;
 using AgentEval.Results.Schemas;
@@ -49,8 +51,11 @@ public sealed class AefDecisionJournal : IAefDecisionJournal
                 expected?.SnapshotDigest is { } snapshot && snapshot != state.Digest ||
                 expected?.PolicyDigest is { } trust && trust != policy) throw Refuse("snapshot-changed");
             cancellationToken.ThrowIfCancellationRequested();
+            var trusted = KeyTrusted(intent.Identity);
+            bool? waiverAuthority = intent.Kind == AefOverlayKind.Waive && intent.Target.Requirement is { } requirement
+                ? trusted && _policy.Allows(intent.Identity, RequirementEvidenceReader.WaivePermission(requirement)) : null;
             return new(_owner, DirectoryKey(directory), intent, state.RunId, state.RunHash, state.Digest, policy,
-                _signer?.KeyId, KeyTrusted(intent.Identity), now, scope, state.Batches + 1);
+                _signer?.KeyId, trusted, now, scope, state.Batches + 1, waiverAuthority);
         }
         catch (AefDecisionException) { throw; }
         catch (AefSnapshotException error) { throw Refuse(error.Code.Contains("limit", StringComparison.Ordinal) ? "capture-limit" : "invalid-evidence"); }
@@ -98,7 +103,7 @@ public sealed class AefDecisionJournal : IAefDecisionJournal
                 if (_signer is null) batch = writer.SealBatch();
                 else { lock (_signer) batch = writer.SealBatch(_signer); }
                 // A cancellation or later read failure must not hide a possible committed event.
-                var after = Capture(directory, preview.Intent, now, CancellationToken.None);
+                var after = Capture(directory, preview.Intent, now, CancellationToken.None, eventId);
                 if (after.RunHash != preview.RunHash || after.RunId != preview.RunId || after.Batches != batch.Number)
                     throw Refuse("write-incomplete", true);
                 var assurance = after.Assurance.Single(a => a.Event == eventId).Shown;
@@ -118,7 +123,7 @@ public sealed class AefDecisionJournal : IAefDecisionJournal
         catch (Exception error) when (StorageOrInput(error)) { throw Refuse("input-or-storage-unavailable"); }
     }
 
-    private Snapshot Capture(string directory, AefDecisionIntent intent, DateTimeOffset now, CancellationToken token)
+    private Snapshot Capture(string directory, AefDecisionIntent intent, DateTimeOffset now, CancellationToken token, string? recordedEvent = null)
     {
         using var owned = AefOwnedSnapshot.Capture(directory, _limits, token);
         var folder = AefRunFolder.Open(owned.FullName);
@@ -131,7 +136,14 @@ public sealed class AefDecisionJournal : IAefDecisionJournal
         if (AefSchemas.Writer.Validate("overlay-event", Event(intent, AefTime.FromDateTimeOffset(now)).ToJson("ov_preview", writer.RunId, writer.RunHash)) is not null)
             throw Refuse("invalid-input");
         token.ThrowIfCancellationRequested();
-        var assurance = EffectiveView.Compute(folder, documents, OverlayChain.Verify(folder, documents), AefTime.FromDateTimeOffset(now), _policy).Assurance.ToArray();
+        var chain = OverlayChain.Verify(folder, documents);
+        if (recordedEvent is not null)
+        {
+            var actual = chain.VerifiedEvents.SingleOrDefault(e => AefNode.String(e.Event?["eventId"]) == recordedEvent)?.Event;
+            var expected = Event(intent, AefTime.FromDateTimeOffset(now)).ToJson(recordedEvent, writer.RunId, writer.RunHash);
+            if (!JsonNode.DeepEquals(actual, expected)) throw Refuse("write-incomplete", true);
+        }
+        var assurance = EffectiveView.Compute(folder, documents, chain, AefTime.FromDateTimeOffset(now), _policy).Assurance.ToArray();
         return new(writer.RunId, writer.RunHash, AefRunFinalizer.SnapshotDigest(folder, token), writer.Batches, assurance);
     }
 

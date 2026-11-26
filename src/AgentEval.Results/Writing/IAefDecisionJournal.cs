@@ -32,12 +32,12 @@ public sealed class AefDecisionPreview
 {
     internal AefDecisionPreview(object owner, string directoryKey, AefDecisionIntent intent, string runId,
         string runHash, string snapshotDigest, string policyDigest, string? signerKeyId, bool keyTrusted,
-        DateTimeOffset previewedAt, string? scope, int nextBatch)
+        DateTimeOffset previewedAt, string? scope, int nextBatch, bool? expectedWaiverAuthority)
     {
         Owner = owner; DirectoryKey = directoryKey; Intent = intent; RunId = runId; RunHash = runHash;
         SnapshotDigest = snapshotDigest; PolicyDigest = policyDigest; SignerKeyId = signerKeyId;
         SigningKeyTrusted = keyTrusted; Created = previewedAt; ExpiresAt = previewedAt.AddMinutes(5);
-        Scope = scope; NextBatch = nextBatch;
+        Scope = scope; NextBatch = nextBatch; ExpectedRequirementWaiverAuthorized = expectedWaiverAuthority;
     }
     internal object Owner { get; }
     internal string DirectoryKey { get; }
@@ -61,6 +61,8 @@ public sealed class AefDecisionPreview
     public string ClaimedAssurance => SignerKeyId is null ? "self-attested" : "signed";
     /// <summary>Predicted reader assurance if the proposed batch signs and verifies successfully.</summary>
     public string ExpectedVerifiedAssurance => SigningKeyTrusted ? "signed" : "self-attested";
+    /// <summary>Predicted scoped requirement-waiver authority if signing succeeds; null for other actions/targets.</summary>
+    public bool? ExpectedRequirementWaiverAuthorized { get; }
     /// <summary>UTC preview creation time. The event timestamp is assigned on explicit Record.</summary>
     public string PreviewedAt => AefTime.FromDateTimeOffset(Created).ToString();
     /// <summary>UTC deadline; an expired preview must be replaced explicitly.</summary>

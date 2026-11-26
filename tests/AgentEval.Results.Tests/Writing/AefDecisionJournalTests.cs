@@ -106,6 +106,7 @@ public sealed class AefDecisionJournalTests
         var journal = new AefDecisionJournal(policy, signer, new Clock());
         var intent = Intent(AefOverlayKind.Waive) with { Target = new() { Requirement = "REQ-42" } };
         var preview = journal.Preview(run.Dir, intent); Assert.Equal(trusted, preview.SigningKeyTrusted); Assert.Equal("signed", preview.ClaimedAssurance);
+        Assert.Equal(trusted, preview.ExpectedRequirementWaiverAuthorized);
         var receipt = journal.Record(run.Dir, preview); Assert.Equal(trusted ? "signed" : "self-attested", receipt.VerifiedAssurance);
         Assert.Equal(trusted, receipt.RequirementWaiverAuthorized); Assert.Empty(EffectiveView.Compute(run.Dir, WriterRun.Start.AddDays(1), policy).Results);
     }

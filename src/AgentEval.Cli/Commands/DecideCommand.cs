@@ -72,6 +72,7 @@ internal static class DecideCommand
                     snapshotDigest = proposed.SnapshotDigest, policyDigest = proposed.PolicyDigest, kind, resultId = result, requirementId = requirement,
                     reason, identity, state, expires = intent.Expires?.ToString(), assurance = proposed.ClaimedAssurance,
                     signingKeyTrusted = proposed.SigningKeyTrusted, expectedVerifiedAssurance = proposed.ExpectedVerifiedAssurance,
+                    expectedRequirementWaiverAuthorized = proposed.ExpectedRequirementWaiverAuthorized,
                     previewedAt = proposed.PreviewedAt, validUntil = proposed.ValidUntil, nextBatch = proposed.NextBatch }));
                 else stdout.WriteLine($"Preview {kind} for {result ?? requirement ?? "the run"}; expected reader assurance {proposed.ExpectedVerifiedAssurance}. Snapshot {proposed.SnapshotDigest}. No evidence or journal changes.");
                 return ExitCodes.Success;
