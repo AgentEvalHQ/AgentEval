@@ -29,15 +29,20 @@ namespace AgentEval.RecordedTools;
 // Reuses the existing target, real local tools, built-in metric and enforced Gatekeeper pipeline.
 internal static class RuntimeRecording
 {
-    internal static async Task<int> RunAsync(string output)
+    internal static async Task<int> RunAsync(string output, bool declaredDetails = false)
     {
         if (!Path.IsPathFullyQualified(output) || Directory.Exists(output) || File.Exists(output))
             throw new ArgumentException("Expected: a new absolute output directory. Actual: unavailable or existing path. Suggestions: choose a fresh ignored output. Because: live evidence must never overwrite an earlier run.");
         output = Path.GetFullPath(output);
         var settings = InferenceProviderEnvironment.Resolve();
         if (!settings.IsConfigured || string.IsNullOrWhiteSpace(settings.Model)) throw new InvalidOperationException("Expected: a configured provider and model. Actual: missing configuration. Suggestions: configure the normal provider variables. Because: this mode cannot substitute fake or replay responses.");
-        var expectedBytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "runtime-expected.json"));
+        var expectedBytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, declaredDetails ? "runtime-detail-expected.json" : "runtime-expected.json"));
         var expected = JsonNode.Parse(expectedBytes)!.AsObject(); var bounds = expected["bounds"]!.AsObject();
+        if (declaredDetails && ((string?)expected["detailContract"]?["profile"] != OtlpSpanDetailLevels.Profile
+            || (string?)expected["detailContract"]?["attribute"] != OtlpSpanDetailLevels.AttributeName
+            || (int?)expected["detailContract"]?["database"]?["inputValue"] != 21
+            || (string?)expected["detailContract"]?["database"]?["query"] != CalibrationDatabase.SelectCurrent))
+            throw new InvalidOperationException("Expected: the declared detail profile and calibration query/value. Actual: a different contract. Suggestions: restore runtime-detail-expected.json. Because: instrumentation must execute its predeclared workload.");
         var cases = expected["cases"]!.AsArray();
         if (cases.Count != 2 || (string?)cases[0]!["id"] != "allowed" || (string?)cases[1]!["id"] != "blocked-double"
             || (bool)cases[0]!["blockDouble"]! || !(bool)cases[1]!["blockDouble"]!) throw new InvalidOperationException("Expected: the declared allowed/blocked-double roster. Actual: a different case policy. Suggestions: restore runtime-expected.json. Because: execution must preserve the predeclared workload.");
@@ -52,9 +57,14 @@ internal static class RuntimeRecording
         File.WriteAllBytes(Path.Combine(inputs, "dataset.json"), dataset);
         var rubric = JsonSerializer.SerializeToUtf8Bytes(BuiltInJudgePrompts.GetMetric("llm_answer_correctness")); File.WriteAllBytes(Path.Combine(inputs, "rubric.json"), rubric);
         var manifest = new JsonObject { ["dataset"] = SuiteDefinitionManifest.Hash(dataset), ["expected"] = SuiteDefinitionManifest.Hash(expectedBytes), ["calibration"] = SuiteDefinitionManifest.Hash(calibration), ["rubric"] = SuiteDefinitionManifest.Hash(rubric) };
+        var databasePath = Path.Combine(inputs, "calibration.sqlite");
+        var database = declaredDetails ? CalibrationDatabase.Create(databasePath, 21) : null;
+        var databaseHash = database is null ? null : SuiteDefinitionManifest.Hash(File.ReadAllBytes(databasePath));
+        if (databaseHash is not null) manifest["calibration_database"] = databaseHash;
+        if (declaredDetails) manifest["implementation.Microsoft.Data.Sqlite"] = SuiteDefinitionManifest.Hash(File.ReadAllBytes(typeof(Microsoft.Data.Sqlite.SqliteConnection).Assembly.Location));
         foreach (var assembly in new[] { Assembly.GetExecutingAssembly(), typeof(MAFEvaluationHarness).Assembly, typeof(AefEvalWriter).Assembly, typeof(AnswerCorrectnessMetric).Assembly }.Distinct())
             manifest["implementation." + assembly.GetName().Name] = SuiteDefinitionManifest.Hash(File.ReadAllBytes(assembly.Location));
-        var definition = new SuiteDefinitionReader().Read(AefJsonWriter.Document(new JsonObject { ["schemaVersion"] = "1.0", ["kind"] = "dataset", ["suiteRef"] = "dataset:runtime-judge-gate", ["definitionVersion"] = "runtime-judge-gate-1", ["frozen"] = true, ["inputs"] = manifest, ["caseIds"] = new JsonArray("allowed", "blocked-double"), ["definition"] = expected.DeepClone() }));
+        var definition = new SuiteDefinitionReader().Read(AefJsonWriter.Document(new JsonObject { ["schemaVersion"] = "1.0", ["kind"] = "dataset", ["suiteRef"] = "dataset:runtime-judge-gate", ["definitionVersion"] = declaredDetails ? "runtime-declared-levels-1" : "runtime-judge-gate-1", ["frozen"] = true, ["inputs"] = manifest, ["caseIds"] = new JsonArray("allowed", "blocked-double"), ["definition"] = expected.DeepClone() }));
         var started = DateTimeOffset.UtcNow; var observations = new List<object>(); var complete = 0;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(bounds["processDeadlineSeconds"]!.GetValue<int>()));
         using var session = AefEvalWriter.Start(Path.Combine(output, "aef"), new AefEvalRunOptions
@@ -73,7 +83,7 @@ internal static class RuntimeRecording
                 using var recording = new ActivityRecording(bounds["maximumSpansPerCase"]!.GetValue<int>());
                 using var targetProvider = BoundedProvider.Create(settings, Path.Combine(output, "provider-target-" + caseId + ".jsonl"), bounds["targetModelCalls"]!.GetValue<int>(), bounds["targetHttpRequests"]!.GetValue<int>(), tokenCap);
                 using var judgeProvider = BoundedProvider.Create(settings, Path.Combine(output, "provider-judge-" + caseId + ".jsonl"), bounds["judgeModelCalls"]!.GetValue<int>(), bounds["judgeHttpRequests"]!.GetValue<int>(), tokenCap);
-                var tools = new LocalTools(calibrationPath, false, bounds["maxToolExecutions"]!.GetValue<int>(), cancellation);
+                var tools = new LocalTools(calibrationPath, false, bounds["maxToolExecutions"]!.GetValue<int>(), cancellation, database);
                 var gateTrace = new AgentTrace();
                 var agent = RecordedToolAgent.Create(targetProvider, tools.Functions(), tokenCap).AsBuilder().UseGatekeeper(GatekeeperEnforcement.Terminate, options =>
                 {
@@ -85,8 +95,10 @@ internal static class RuntimeRecording
                 using (var root = Begin("recorded case · target and judge"))
                 {
                     rootLink = new(root.TraceId.ToHexString(), root.SpanId.ToHexString());
-                    using (var invocation = Begin("invoke_agent RecordedToolAgent"))
+                    using (var turn = declaredDetails ? DeclaredDetail.Begin("submitted user turn", OtlpSpanDetailLevel.Turn) : null)
                     {
+                        turn?.AddEvent(new("turn.submitted"));
+                        using var invocation = declaredDetails ? DeclaredDetail.Begin("invoke_agent RecordedToolAgent", OtlpSpanDetailLevel.Agent) : Begin("invoke_agent RecordedToolAgent");
                         invocation.SetTag("gen_ai.operation.name", "invoke_agent"); invocation.SetTag("gen_ai.agent.name", "RecordedToolAgent");
                         invocation.SetTag("agenteval.turn.index", 0L); // The one actual submitted user turn, not a trial/model-call ordinal.
                         result = await new MAFEvaluationHarness(verbose: false).RunEvaluationAsync(new MAFAgentAdapter(agent),
@@ -96,8 +108,9 @@ internal static class RuntimeRecording
                         result.AssertionResults = [exactAnswer ? AssertionResult.Pass("exact-domain-answer") : AssertionResult.Fail("exact-domain-answer", "Expected: the predeclared answer 42. Actual: the retained response differs or invocation failed. Suggestions: inspect the actual refusal and runtime finding. Because: domain completion is separate from runtime enforcement.")];
                         result.Passed = exactAnswer; result.Score = exactAnswer ? 100 : 0;
                         invocation.SetStatus(result.Error is null ? ActivityStatusCode.Ok : ActivityStatusCode.Error, result.Error?.GetType().Name);
+                        turn?.SetStatus(result.Error is null ? ActivityStatusCode.Ok : ActivityStatusCode.Error); turn?.AddEvent(new("turn.completed"));
                     }
-                    using var judgeActivity = Begin("evaluate llm_answer_correctness");
+                    using var judgeActivity = declaredDetails ? DeclaredDetail.Begin("evaluate llm_answer_correctness", OtlpSpanDetailLevel.Operation) : Begin("evaluate llm_answer_correctness");
                     judgeActivity.SetTag("agenteval.span.role", "JUDGE"); judgeActivity.SetTag("agenteval.judge.metric", "llm_answer_correctness");
                     judgeLink = new(judgeActivity.TraceId.ToHexString(), judgeActivity.SpanId.ToHexString());
                     using var capped = new CappedJudgeClient(judgeProvider, tokenCap);
@@ -108,6 +121,8 @@ internal static class RuntimeRecording
                 }
                 var otlp = recording.ToOtlp(); var decoded = new OtlpJsonTraceDecoder().Decode(Encoding.UTF8.GetBytes(otlp.ToJsonString()), deadline.Token);
                 var normalized = new OtlpTraceNormalizer().Normalize(decoded, deadline.Token);
+                if (databaseHash is not null && SuiteDefinitionManifest.Hash(File.ReadAllBytes(databasePath)) != databaseHash)
+                    throw new InvalidOperationException("Expected: unchanged calibration database bytes. Actual: input changed. Suggestions: retain the original inputs and inspect the read-only query. Because: evaluation must not rewrite its frozen calibration evidence.");
                 var findings = normalized.Where(s => s.Fields.TryGetValue("span.role", out var role) && role.Value is OtlpValue.Text { Value: "GATEKEEPER" }).ToArray();
                 var blocks = findings.Where(s => s.Fields.TryGetValue("runtime.action", out var action) && action.Value is OtlpValue.Text { Value: "Block" }).ToArray();
                 var executed = tools.Order.Count(name => name == "double_value");
@@ -122,7 +137,9 @@ internal static class RuntimeRecording
                 observations.Add(new { caseId, blockDouble = block, result.Passed, result.Score, output = result.ActualOutput, errorType = result.Error?.GetType().Name, rootLink, judgeLink,
                     judge = new { judge.Measured, judge.NotMeasuredCause, judge.Score, judge.Passed, judge.RubricDigest }, enforcement = new { enforcement.Measured, enforcement.Score, enforcement.Passed },
                     executedTools = tools.Order, executedDoubleBodies = executed, runtimeFindings = findings.Length, actualBlocks = blocks.Length, spans = recording.Count,
-                    targetModelCalls = targetProvider.ModelCalls, targetHttpRequests = targetProvider.Transport.Requests, judgeModelCalls = judgeProvider.ModelCalls, judgeHttpRequests = judgeProvider.Transport.Requests });
+                    targetModelCalls = targetProvider.ModelCalls, targetHttpRequests = targetProvider.Transport.Requests, judgeModelCalls = judgeProvider.ModelCalls, judgeHttpRequests = judgeProvider.Transport.Requests,
+                    declaredLevels = normalized.GroupBy(s => s.Field(OtlpSpanDetailLevels.FieldName).Value is OtlpValue.Integer n ? n.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : s.Field(OtlpSpanDetailLevels.FieldName).State.ToString())
+                        .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal) });
                 Save(null, null);
             }
             var closed = session.Complete(DateTimeOffset.UtcNow); var verified = AefRunVerifier.Verify(closed.Directory);
@@ -139,7 +156,7 @@ internal static class RuntimeRecording
         {
             kind = "actual-runtime-judge-gate-execution", startedAt = started, checkedAt = DateTimeOffset.UtcNow, observationMode = "actual-configured-provider-MAF-tools-enforced-gate-built-in-judge",
             provider = settings.ProviderTag, requestedModel = settings.Model, expectedSha256 = SuiteDefinitionManifest.Hash(expectedBytes), definitionDigest = definition.Digest,
-            completedCases = complete, observations, runDirectory = run, runHash = hash, errorType,
+            completedCases = complete, observations, runDirectory = run, runHash = hash, errorType, declaredDetails, databaseHash,
             limitations = new[] { "Controlled allow/block wiring smoke; no IID quality/statistical claim.", "Raw request/response bodies remain ignored, not committed.", "No cost or first-token measurement is inferred. Current native/installed/human acceptance is separate." }
         }, new JsonSerializerOptions { WriteIndented = true }));
     }

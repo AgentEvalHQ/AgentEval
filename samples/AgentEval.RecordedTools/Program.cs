@@ -20,9 +20,10 @@ using AgentEval.Results.Writing;
 using AgentEval.RecordedTools;
 
 if (args.Length == 2 && args[0] == "--runtime") return await RuntimeRecording.RunAsync(args[1]);
+if (args.Length == 2 && args[0] == "--runtime-details") return await RuntimeRecording.RunAsync(args[1], declaredDetails: true);
 if (args.Length == 1 && args[0] == "--help")
 {
-    Console.WriteLine("RecordedTools: --run <new absolute ignored output directory> or --runtime <new absolute ignored output directory>. Requires configured provider; actual network/model calls, no offline replacement. See expected.json, runtime-expected.json and README.md.");
+    Console.WriteLine("RecordedTools: --run, --runtime or --runtime-details <new absolute ignored output directory>. Requires configured provider; actual network/model calls, no offline replacement. See expected.json, runtime-expected.json, runtime-detail-expected.json and README.md.");
     return 0;
 }
 if (args.Length != 2 || args[0] != "--run" || !Path.IsPathFullyQualified(args[1]))

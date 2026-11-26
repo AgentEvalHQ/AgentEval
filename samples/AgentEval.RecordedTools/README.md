@@ -74,3 +74,30 @@ stay inside these caps. The expected domain gate can fail while runtime
 enforcement works. Exit zero means completed/intact production, not acceptance
 of every recorded hypothesis. Raw bodies stay ignored. Retain actual AEF and
 outcomes if the model does not attempt the blocked tool or the provider fails.
+
+## Record explicit L0–L4 boundaries over a real database
+
+`--runtime-details <new-absolute-ignored-output>` opts into
+`runtime-detail-expected.json`. It preserves the original runtime mode and uses
+the same bounded configured-provider target, local tools, enforced Gatekeeper
+and built-in judge. The calibration input is a physical SQLite database; the
+successful retry executes a parameterized read-only SELECT and verifies that
+its frozen bytes remain unchanged.
+
+Only producer-owned boundaries declare levels: the submitted logical user turn
+L0, agent invocation L1, executed tool body L2, read/double/judge operation L3 and
+SQLite query L4. The post-turn judge stays outside the turn scope. Original case,
+SDK/MAF/model/runtime-gate Activities retain their own unreported detail level;
+the recorder never annotates them from category, name or graph depth. Real
+start/completion/failure events support recorded timeline inspection.
+
+Read the expected outcomes and caps before execution. Two sequential cases have
+a hard maximum of 18 HTTP requests overall, 128 output tokens per call, four
+tool bodies per case, 90 seconds per case and 210 seconds per process. There is
+no run-level retry or offline replacement. Preserve a deviation as evidence.
+The new version is a controlled wiring smoke, not a quality or IID claim.
+The SQLite input, source manifest, declared fields and actual outcomes are
+retained with the sealed AEF. Raw provider bodies remain local and ignored.
+
+The offline boundary tests execute actual SQLite/files/tools/Activities but do
+not substitute for a configured-provider run or native/human acceptance.
