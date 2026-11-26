@@ -72,6 +72,6 @@ public partial class EffectiveViewTests
     public void Historical_InvalidViewTime_RefusesInsteadOfInferringNow()
     {
         using var run = Sealed();
-        Assert.Throws<ArgumentException>(() => EffectiveView.ComputeHistorical(run.Dir, default, null));
+        Assert.Throws<ArgumentException>(() => EffectiveView.ComputeHistorical(run.Dir, new AefTime(0, -1), null));
     }
 }
