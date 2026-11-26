@@ -107,8 +107,10 @@ public sealed class CheckpointTemplateReader : ICheckpointTemplateReader
         var suites = plan["suites"]!.AsArray().Cast<JsonObject>().ToArray();
         if (suites.GroupBy(s => (AefNode.String(s["ref"]), AefNode.String(s["version"]))).Any(g => g.Count() > 1))
             throw Bad("a Runner plan cannot name the same exact suite twice");
-        if (suites.Any(s => AefNode.String(s["lane"]) is { } lane && !names.Contains(lane, StringComparer.Ordinal)))
-            throw Bad("a planned suite names an unknown checkpoint lane");
+        if (suites.Any(s => AefNode.String(s["lane"]) is not { } lane || !names.Contains(lane, StringComparer.Ordinal)))
+            throw Bad("suites[].lane must name an existing checkpoint lane");
+        if (names.Any(name => !suites.Any(s => AefNode.String(s["lane"]) == name)))
+            throw Bad("each checkpoint lane requires an exact planned suite");
         return new(bytes.ToArray(), reference, version);
     }
 
