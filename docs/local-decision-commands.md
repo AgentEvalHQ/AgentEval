@@ -87,6 +87,29 @@ policy. Key material and key-file paths are absent from preview/receipt reports.
 override/adjudicate. Acknowledgement and baseline acceptance are recorded events;
 the journal itself does not choose a comparison pair or a baseline policy.
 
+An indexed selection uses the same root-level command without a positional run
+directory. This mode calls `IDecisionCommandService`, including its in-transaction
+root/source/index/subject checks. It does not reconstruct a source path in a
+client, initialize an index, or make an existing read-only evidence verb writable.
+
+```powershell
+agenteval decide --index C:\workspace\derived.sqlite --root-id workspace --root-path C:\workspace\evidence --source-id <sourceId> --expect-instance <indexInstance> --expect-generation <generation> --subject <sealedSubject> --version <sealedVersion> --at <viewTimeUtc> --expect-run-hash <runHash> --expect-snapshot <snapshotDigest> --expect-policy <policyDigest> --kind acknowledge --by reviewer-1 --reason 'Reviewed the selected evidence' --preview --json
+```
+
+Every selector comes from the inspected, verified selection. Indexed mode requires
+all of the binding above. When `--catalogue` is supplied, its absolute path and
+`--expect-catalogue` source digest are required; requirement targets must exist in
+that catalogue. An optional `--policy` is also absolute and bounded. A changed
+index, source, subject/version, snapshot, catalogue or policy refuses the command.
+
+After review, removing `--preview` is a new explicit record request against those
+same constraints. The CLI creates its own local preview capability; it does not
+deserialize a native capability or grant portable authorization. Its timestamp
+is assigned at commit. The inspected view time stays unchanged, including a past
+view. JSON adds path-free `selection` metadata and, after recording,
+`sourceStillCurrent`; a committed receipt remains successful if the index changes
+immediately afterward. No retry, journal repair or view-time advance is automatic.
+
 The shared backend/CLI foundation does not establish native editor/inbox,
 installed application, human usability, full Mission Control or release
 acceptance. Those retain their separate implementation and evidence gates.
