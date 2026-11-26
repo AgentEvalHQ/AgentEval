@@ -13,7 +13,7 @@ native hosts. Studio calls that public command service in-process.
 
 ```mermaid
 flowchart LR
-    CLI[Explicit aef decide command] --> Journal[IAefDecisionJournal]
+    CLI[Explicit decide command] --> Journal[IAefDecisionJournal]
     Native[Native decision editor] --> Command[IDecisionCommandService]
     Command --> Source[Existing configured source and identity readers]
     Command --> Journal
@@ -72,13 +72,13 @@ catalogue requirements.
 The CLI uses the same journal:
 
 ```powershell
-agenteval aef decide ./run --kind acknowledge --by reviewer-1 --reason 'Reviewed the recorded evidence' --preview --json
+agenteval decide ./run --kind acknowledge --by reviewer-1 --reason 'Reviewed the recorded evidence' --preview --json
 ```
 
 After inspecting the preview, an explicit command can bind all reviewed bytes:
 
 ```powershell
-agenteval aef decide ./run --kind acknowledge --by reviewer-1 --reason 'Reviewed the recorded evidence' --expect-run-hash <runHash> --expect-snapshot <snapshotDigest> --expect-policy <policyDigest> --json
+agenteval decide ./run --kind acknowledge --by reviewer-1 --reason 'Reviewed the recorded evidence' --expect-run-hash <runHash> --expect-snapshot <snapshotDigest> --expect-policy <policyDigest> --json
 ```
 
 `--key` supplies a local P-256 signing key and `--policy` an explicit reader trust
