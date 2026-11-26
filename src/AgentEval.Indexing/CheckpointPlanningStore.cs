@@ -79,6 +79,7 @@ public sealed class CheckpointPlanningStore : ICheckpointPlanningStore
             }, 1 << 20));
             cancellationToken.ThrowIfCancellationRequested(); checkAuthority(cancellationToken); OwnRoot(create: false);
             OrdinaryAncestors(staging);
+            cancellationToken.ThrowIfCancellationRequested();
             Directory.Move(staging, destination); published = true;
             // Commit point above. Do not throw from token/authority callbacks after a known successful move.
             return new(bundle.CheckpointId, bundle.Fingerprint, _workspaceId);

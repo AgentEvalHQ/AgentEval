@@ -1096,6 +1096,7 @@ internal static class CliCommandTree
         rootCmd.Add(AssertAiCommand.Create());             // assert-ai — serve/import/export/calibrate with Microsoft's ASSERT (assert-ai 0.3)
         rootCmd.Add(AefCommand.Create());                  // aef — verify/seal/view/checkpoint AEF 1.0 runs; export store v1, import ASSERT
         rootCmd.Add(DecideCommand.Create());               // decide — append a self-attested review without changing sealed results
+        rootCmd.Add(CheckpointPlanCommand.Create());       // checkpoint-plan — guarded previews and immutable workspace drafts; no Runner dispatch
         rootCmd.Add(EvidenceCommand.Create());             // evidence — bounded read-only Core queries and explicit snapshot guards
         rootCmd.Add(RequirementsCommand.Create());         // requirements — external catalogue validation and evidence status
         rootCmd.Add(PromptsCommand.Create());

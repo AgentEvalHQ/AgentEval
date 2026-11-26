@@ -11,6 +11,7 @@ using AgentEval.Results.Json;
 using AgentEval.Results.Requirements;
 using AgentEval.Results.Runs;
 using AgentEval.Results.Signatures;
+using AgentEval.Results.Writing;
 
 namespace AgentEval.Indexing;
 
@@ -74,7 +75,7 @@ public sealed class CheckpointPlanningReader : ICheckpointPlanningReader
         var snapshots = new List<AefReadSnapshot>();
         try
         {
-            var runs = new Dictionary<string, AefStoredRun>(StringComparer.Ordinal); var stores = new List<AefRunStore>();
+            var runs = new Dictionary<string, AefStoredRun>(StringComparer.Ordinal); var stores = new List<AefRunStore>(); var sources = new JsonArray();
             long remaining = 64L << 20; long rows = 0;
             foreach (var selection in selections.DistinctBy(s => s.SourceId))
             {
@@ -90,6 +91,8 @@ public sealed class CheckpointPlanningReader : ICheckpointPlanningReader
                 var run = store.Runs[0]; rows += run.Documents.Results.Lines.Count;
                 if (rows * lanes.Length > 100_000) throw new EvidenceIndexException("planning-row-limit");
                 runs.Add(selection.SourceId, run); stores.Add(store);
+                sources.Add(new JsonObject { ["sourceId"] = selection.SourceId, ["runId"] = run.RunId, ["runHash"] = selection.RunHash,
+                    ["snapshotDigest"] = AefRunFinalizer.SnapshotDigest(AefRunFolder.Open(snapshot.FullName), cancellationToken) });
             }
             // A source repeated across lanes must retain its exact hash and location.
             if (selections.GroupBy(s => s.SourceId).Any(g => g.Select(s => (s.Directory, s.RunHash)).Distinct().Count() != 1))
@@ -142,7 +145,7 @@ public sealed class CheckpointPlanningReader : ICheckpointPlanningReader
             {
                 ["schemaVersion"] = "1.0", ["kind"] = "checkpoint-planning-preview", ["evaluatedAt"] = at.ToString(),
                 ["templateDigest"] = template.Digest, ["catalogueDigest"] = catalogue?.Digest,
-                ["policyDigest"] = RequirementEvidenceReader.PolicyDigest(policy), ["lanes"] = reports,
+                ["policyDigest"] = RequirementEvidenceReader.PolicyDigest(policy), ["lanes"] = reports, ["sources"] = sources,
                 ["projectedDecision"] = projected, ["decisionRecorded"] = false, ["approvalToSpend"] = false,
                 ["captureLimitBytes"] = 64L << 20, ["selectionLimit"] = 8, ["capturedBytes"] = (64L << 20) - remaining,
                 ["planState"] = missingSuites.Count == 0 ? "no-missing-suite-work" : "missing-suite-work",

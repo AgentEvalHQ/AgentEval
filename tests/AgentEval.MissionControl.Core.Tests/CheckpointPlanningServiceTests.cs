@@ -105,7 +105,7 @@ public sealed partial class SuiteQueryServiceTests
         var changed = PlanningService(new ChangingLookup(new SqliteEvidenceSourceLookup(Options))).Preview(PlanningRequest(selection, PlanningSelection(second)));
         Assert.Equal(QueryState.StaleCursor, changed.State); Assert.Null(changed.Data);
         Assert.Equal(QueryState.InvalidRequest, PlanningService().Preview(PlanningRequest(selection with { SourceId = "malformed" })).State);
-        Assert.Equal(QueryState.NotFound, PlanningService().Preview(PlanningRequest() with { TemplateId = "" }).State);
+        Assert.Equal(QueryState.InvalidRequest, PlanningService().Preview(PlanningRequest() with { TemplateId = "" }).State);
         var excess = PlanningRequest(Enumerable.Repeat(selection, 9).ToArray()); Assert.Equal(QueryState.InvalidRequest, PlanningService().Preview(excess).State);
     }
 

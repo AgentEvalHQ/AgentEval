@@ -433,6 +433,40 @@
             option --subject String [1..1]
             option --subject-version String [1..1]
             option --workflow-trace String [1..1]
+    command checkpoint-plan
+        command open
+            option --arguments-file String [1..1]
+            option --authority-file String [1..1]
+            option --checkpoint-id String [1..1]
+            option --config String [1..1]
+            option --expect-authority String [1..1]
+            option --expect-authority-file String [1..1]
+            option --expect-fingerprint String [1..1]
+            option --json Boolean [0..1] default=false
+            option --request-json String [1..1]
+            option --template-json String [1..1]
+        command preview
+            option --arguments-file String [1..1]
+            option --authority-file String [1..1]
+            option --checkpoint-id String [1..1]
+            option --config String [1..1]
+            option --expect-authority String [1..1]
+            option --expect-authority-file String [1..1]
+            option --expect-fingerprint String [1..1]
+            option --json Boolean [0..1] default=false
+            option --request-json String [1..1]
+            option --template-json String [1..1]
+        command save
+            option --arguments-file String [1..1]
+            option --authority-file String [1..1]
+            option --checkpoint-id String [1..1]
+            option --config String [1..1]
+            option --expect-authority String [1..1]
+            option --expect-authority-file String [1..1]
+            option --expect-fingerprint String [1..1]
+            option --json Boolean [0..1] default=false
+            option --request-json String [1..1]
+            option --template-json String [1..1]
     command compare
         option --baseline String [1..1] required
         option --candidate String [1..1] required

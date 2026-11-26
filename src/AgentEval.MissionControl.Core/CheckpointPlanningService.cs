@@ -91,7 +91,8 @@ public sealed class CheckpointPlanningService : ICheckpointPlanningService
         cancellationToken.ThrowIfCancellationRequested();
         if (_selection is null) return new(QueryState.NotConfigured, null, "not-configured");
         if (request is null || request.Evidence is null || !request.At.IsValid || request.Evidence.Count > 8 ||
-            !Text(request.SubjectRef, 1024) || !Text(request.RequestedVersion, 256))
+            !Text(request.SubjectRef, 1024) || !Text(request.RequestedVersion, 256) || !Text(request.TemplateId, 128) ||
+            !Text(request.CheckpointId, 1024) || !Text(request.PlanId, 1024))
             return new(QueryState.InvalidRequest, null, "invalid-planning-request");
         if (!_templates.ContainsKey(request.TemplateId)) return new(QueryState.NotFound, null, "planning-template-not-found");
         try
