@@ -4,6 +4,10 @@ Application mapping `otlp-normalization/2` adds the profile
 `agenteval-trace-measurements/1`. This is an AgentEval extension, not an assertion
 that these names belong to an OpenTelemetry semantic-convention release. It
 changes the derived read model; it does not change AEF core or its seal bytes.
+The structural allowlist changes with these mappings, so content-policy revision
+is also advanced to `otlp-content/2`. Default-off capture retains these explicit
+structural fields while keeping invalid content masked. Old stored projections
+keep both original revision identifiers and are never relabelled or rewritten.
 
 | Producer attribute | Canonical field | Meaning and wire type |
 |---|---|---|

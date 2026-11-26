@@ -10,6 +10,34 @@ namespace AgentEval.Indexing.Tests;
 
 public sealed class ObservationIndexTests : IDisposable
 {
+    [Fact]
+    public void Import_MeasurementProfile_DefaultOffCapturePreservesUnitsThroughStoreAndSqlite()
+    {
+        // Synthetic ingest/storage boundary, not provider usage or a billing receipt.
+        var original = Batch(); var resource = original.Resources[0]; var scope = resource.Scopes[0];
+        var span = scope.Spans[0] with { Attributes = [.. scope.Spans[0].Attributes,
+            new("agenteval.cost.nano_usd", new OtlpValue.Integer(9007199254740993)),
+            new("agenteval.turn.index", new OtlpValue.Integer(0)),
+            new("agenteval.time_to_first_token_ns", new OtlpValue.Integer(long.MaxValue)),
+            new("agenteval.span.role", new OtlpValue.Text("GATEKEEPER"))] };
+        var batch = original with { Resources = [resource with { Scopes = [scope with { Spans = [span] }] }] };
+        using var store = Store(); store.Accept(batch);
+        using var writer = Writer();
+        Assert.True(new OtlpObservationIndexer(writer).Import("measurements", store).Complete);
+        using var connection = SqliteEvidenceIndexSchema.Open(Database, 1);
+        using var command = connection.CreateCommand();
+        foreach (var (field, value) in new[] { ("cost.nano_usd", 9007199254740993L), ("turn.index", 0L), ("ttft.nanoseconds", long.MaxValue) })
+        {
+            command.CommandText = "SELECT integer_value FROM observed_fields WHERE field_name=$field";
+            command.Parameters.Clear(); command.Parameters.AddWithValue("$field", field);
+            Assert.Equal(value, command.ExecuteScalar());
+        }
+        command.CommandText = "SELECT text_value FROM observed_fields WHERE field_name='span.role'";
+        command.Parameters.Clear(); Assert.Equal("GATEKEEPER", command.ExecuteScalar());
+        command.CommandText = "SELECT count(*) FROM evaluation_runs";
+        Assert.Equal(0L, command.ExecuteScalar());
+    }
+
     private const string TestTraceId = "0123456789abcdef0123456789abcdef"; // DevSkim: ignore DS173237 - synthetic OTLP trace identity, not a credential
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "ae-observation-index-" + Guid.NewGuid().ToString("N"));

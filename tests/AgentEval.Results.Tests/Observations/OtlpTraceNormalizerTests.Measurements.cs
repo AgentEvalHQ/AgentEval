@@ -8,6 +8,23 @@ namespace AgentEval.Results.Tests.Observations;
 
 public sealed partial class OtlpTraceNormalizerTests
 {
+    [Fact]
+    public void ContentPolicy_MeasurementAllowlist_IsVersionedAndPreservesInvalidAbsence()
+    {
+        var batch = Batch(Count("agenteval.cost.nano_usd", -1), Count("agenteval.turn.index", 0),
+            Count("agenteval.time_to_first_token_ns", 9007199254740993), Text("agenteval.span.role", "GATEKEEPER"));
+        var snapshot = new OtlpContentPolicy().Apply(batch);
+        Assert.Equal("otlp-content/2", snapshot.Revision);
+        Assert.Equal(1, snapshot.Removals.InvalidValues);
+        var span = Assert.Single(new OtlpTraceNormalizer().Normalize(snapshot.Batch));
+        Assert.Equal(OtlpFieldState.Invalid, span.Field("cost.nano_usd").State);
+        Assert.Null(span.Field("cost.nano_usd").Value);
+        Assert.Equal(new OtlpValue.Integer(0), span.Field("turn.index").Value);
+        Assert.Equal(new OtlpValue.Integer(9007199254740993), span.Field("ttft.nanoseconds").Value);
+        Assert.Equal(new OtlpValue.Text("GATEKEEPER"), span.Field("span.role").Value);
+        Assert.Equal(new OtlpValue.Integer(-1), batch.Resources[0].Scopes[0].Spans[0].Attributes[0].Value);
+    }
+
     [Theory]
     [InlineData("agenteval.cost.nano_usd", "cost.nano_usd", 0L)]
     [InlineData("agenteval.cost.nano_usd", "cost.nano_usd", 9007199254740993L)]

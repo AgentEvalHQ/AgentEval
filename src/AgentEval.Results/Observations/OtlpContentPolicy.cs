@@ -29,7 +29,7 @@ public interface IOtlpContentPolicy
 public sealed class OtlpContentPolicy : IOtlpContentPolicy
 {
     /// <summary>Version of the structural allowlist and omission semantics.</summary>
-    public const string Revision = "otlp-content/1";
+    public const string Revision = "otlp-content/2";
 
     /// <inheritdoc />
     public OtlpContentSnapshot Apply(OtlpTraceBatch batch, OtlpContentCapture capture = OtlpContentCapture.Off,
