@@ -116,7 +116,9 @@ public sealed class AefDecisionJournal : IAefDecisionJournal
         }
         catch (AefDecisionException error) when (attempted && !error.WriteMayHaveOccurred) { throw Refuse("write-incomplete", true); }
         catch (AefDecisionException) { throw; }
-        catch (Exception error) when (attempted && (StorageOrInput(error) || error is OperationCanceledException or InvalidOperationException))
+        // Signer implementations may throw their own exception types. Once append
+        // started, every managed failure has an uncertain-write outcome.
+        catch (Exception) when (attempted)
         { throw Refuse("write-incomplete", true); }
         catch (AefSnapshotException error) { throw Refuse(error.Code.Contains("limit", StringComparison.Ordinal) ? "capture-limit" : "invalid-evidence"); }
         catch (AefStagingException error) { throw Refuse(error.Code == "limit" ? "capture-limit" : "invalid-evidence"); }

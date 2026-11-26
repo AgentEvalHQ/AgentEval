@@ -52,8 +52,9 @@ storage ownership remains required. Verification checks observed changes and
 refuses unsealed tails rather than adopting or repairing them.
 
 If append or signing fails, forensic bytes may remain. `AefDecisionException`
-exposes a stable path-free code and `WriteMayHaveOccurred`. The configured command
-adapter maps that case to `decision-write-incomplete`, with no replacement
+exposes a stable path-free code and `WriteMayHaveOccurred`. The transaction
+boundary classifies signer timeouts and custom managed signer exceptions the same
+way once append has started. The configured adapter maps that case to `decision-write-incomplete`, with no replacement
 receipt. Inspect and verify the journal before any explicit recovery. Successful
 recording returns the event/batch, unchanged base hash and before/after snapshot
 digests. If the index changes after commit, the receipt is retained with

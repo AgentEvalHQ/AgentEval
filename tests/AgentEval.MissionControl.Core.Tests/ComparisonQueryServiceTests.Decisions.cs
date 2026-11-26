@@ -131,11 +131,11 @@ public sealed partial class ComparisonQueryServiceTests
         var now=DecisionHashes(run.Directory);foreach(var f in before)Assert.Equal(f.Value,now[f.Key]);
     }
 
-    [Fact]
-    public void Decisions_PartialSigningFailure_ReportsUncertainWriteWithoutAReplacementReceipt()
+    [Theory] [InlineData(false)] [InlineData(true)]
+    public void Decisions_PartialSigningFailure_ReportsUncertainWriteWithoutAReplacementReceipt(bool timeout)
     {
         var run=Write("failure");var request=DecisionRequest(run,"failure");using var key=EcdsaP256Signer.Generate();
-        var service=Decisions(journal:new AefDecisionJournal(signer:new DecisionFailingSigner(key),clock:new DecisionClock()));
+        var service=Decisions(journal:new AefDecisionJournal(signer:new DecisionFailingSigner(key,timeout),clock:new DecisionClock()));
         var preview=service.Preview(request).Data!;var result=service.Record(preview);
         Assert.Equal(QueryState.Unavailable,result.State);Assert.Equal("decision-write-incomplete",result.Code);Assert.Null(result.Data);
         Assert.Single(File.ReadAllLines(Path.Combine(run.Directory,"overlays","events.ndjson")));
@@ -154,10 +154,11 @@ public sealed partial class ComparisonQueryServiceTests
         public AefDecisionReceipt Record(string directory,AefDecisionPreview preview,Action<CancellationToken>? recheckAuthority=null,CancellationToken cancellationToken=default)
         {var receipt=inner.Record(directory,preview,recheckAuthority,cancellationToken);after();return receipt;}
     }
-    private sealed class DecisionFailingSigner(IAefSigner key) : IAefSigner
+    private sealed class DecisionFailingSigner(IAefSigner key,bool timeout) : IAefSigner
     {
         public PublicKeyInfo PublicKey=>key.PublicKey;
         public string KeyId=>key.KeyId;
-        public byte[] Sign(ReadOnlySpan<byte> message)=>throw new CryptographicException("Test signing failure; retain forensic journal");
+        public byte[] Sign(ReadOnlySpan<byte> message)
+        {if(timeout)throw new TimeoutException("Test signing timeout;retain forensic journal");throw new CryptographicException("Test signing failure; retain forensic journal");}
     }
 }

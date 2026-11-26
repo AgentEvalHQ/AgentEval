@@ -129,11 +129,12 @@ public sealed class AefDecisionJournalTests
         var only=Assert.Single(run.Lines("overlays/events.ndjson"));Assert.Equal("external-actor",only["by"]!["identity"]!.GetValue<string>());
     }
 
-    [Fact]
-    public void Record_FailedSigning_RetainsUnsealedForensicBytesAndRefusesAutomaticReuse()
+    [Theory] [InlineData("crypto")] [InlineData("timeout")] [InlineData("custom")]
+    public void Record_FailedSigning_RetainsUnsealedForensicBytesAndRefusesAutomaticReuse(string failureKind)
     {
         using var run = Run(); using var key = EcdsaP256Signer.Generate(); var before = run.Snapshot();
-        var journal = new AefDecisionJournal(signer: new Signer(key, _ => throw new CryptographicException("private failure detail")), clock: new Clock());
+        Exception failure=failureKind switch{"timeout"=>new TimeoutException("private failure detail"),"custom"=>new ApplicationException("private failure detail"),_=>new CryptographicException("private failure detail")};
+        var journal = new AefDecisionJournal(signer: new Signer(key, _ => throw failure), clock: new Clock());
         var preview = journal.Preview(run.Dir, Intent()); var error = Assert.Throws<AefDecisionException>(() => journal.Record(run.Dir, preview));
         Assert.True(error.WriteMayHaveOccurred); Assert.Equal("write-incomplete", error.Code); Assert.DoesNotContain("private failure detail", error.Message);
         Assert.Single(run.Lines("overlays/events.ndjson")); Assert.False(File.Exists(run.Full("overlays/seal-0001.json")));
