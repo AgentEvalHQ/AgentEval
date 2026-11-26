@@ -110,6 +110,21 @@ view. JSON adds path-free `selection` metadata and, after recording,
 `sourceStillCurrent`; a committed receipt remains successful if the index changes
 immediately afterward. No retry, journal repair or view-time advance is automatic.
 
+Indexed result/lineage queries and the evidence requirements command use the explicit
+`declared-decision-time/1; privacy=current` projection. State overrides,
+adjudications and reviews take effect only when their declared `at` is at or before
+the inspected view time. Eligible events retain file order, including backdated
+declarations; declared times do not prove when bytes were physically recorded.
+Full verified history and assurance remain visible, waiver intervals retain their
+existing rules, and current authorized privacy redactions apply even to past views.
+Time travel never restores withheld content. Query reports label the projection;
+requirement aggregation refuses mixed canonical/historical snapshots.
+
+Canonical `aef view`, the default `RequirementEvidenceReader()` and the AEF format
+retain their existing semantics. Query hosts opt into the historical reader
+explicitly. Recording a new decision while inspecting the past does not advance
+that view; inspect its receipt/history or explicitly choose a later view time.
+
 The shared backend/CLI foundation does not establish native editor/inbox,
 installed application, human usability, full Mission Control or release
 acceptance. Those retain their separate implementation and evidence gates.

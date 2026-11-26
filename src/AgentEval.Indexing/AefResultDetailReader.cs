@@ -19,6 +19,8 @@ public sealed record VerifiedResultDetail(string RunHash, string SnapshotDigest,
     string ResultId, string SealedJson, string SealedState, string EffectiveState, string? OverrideEvent,
     ImmutableArray<EffectiveReview> Reviews, ImmutableArray<EffectiveAssurance> Assurance, int UnsealedEvents)
 {
+    /// <summary>State/review effects use declared historical time; authorized privacy redactions remain current.</summary>
+    public string OverlayView => EffectiveView.HistoricalProjection;
     /// <summary>Verified override, adjudication and review events for this result or its run, in file order.</summary>
     public ImmutableArray<VerifiedDecisionEvent> Decisions { get; init; } = [];
     /// <summary>At most 32 cited content references; local text is capped at 64 KiB each and 256 KiB in total.</summary>
@@ -84,7 +86,7 @@ public sealed class AefResultDetailReader : IAefResultDetailReader
             if (result is null) return null;
             var json = result.ToJsonString();
             if (Encoding.UTF8.GetByteCount(json) > 2 << 20) throw new EvidenceIndexException("page-byte-limit");
-            var view = EffectiveView.Compute(folder, documents, chain, at, policy);
+            var view = EffectiveView.ComputeHistorical(folder, documents, chain, at, policy);
             var content = ReadContent(folder, documents, result, view, cancellationToken);
             var reasoning = ReadReasoning(folder, documents, result, view, content.Remaining, cancellationToken);
             var changed = view.Results.SingleOrDefault(r => r.ResultId == resultId);

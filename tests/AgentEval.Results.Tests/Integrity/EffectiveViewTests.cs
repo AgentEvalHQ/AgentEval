@@ -6,7 +6,7 @@ using AgentEval.Results.Signatures;
 namespace AgentEval.Results.Tests.Integrity;
 
 /// <summary>§4.3: the effective view ([OVL-6]–[OVL-10]) from the verified batches, and withheld blobs told from missing ones.</summary>
-public class EffectiveViewTests
+public partial class EffectiveViewTests
 {
     private static readonly AefTime Now = AefTime.Parse("2026-10-08T12:00:00Z");
 

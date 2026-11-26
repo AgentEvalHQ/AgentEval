@@ -3,6 +3,7 @@
 // Licensed under the MIT License.
 
 using System.Text.Json;
+using AgentEval.Results.Integrity;
 
 namespace AgentEval.Indexing;
 
@@ -56,6 +57,8 @@ public sealed record VerifiedAefLineage(string RunId, string RunHash, string Sna
     IReadOnlyList<AefLineageResult> Results, IReadOnlyList<AefLineageGate> Gates, IReadOnlyList<AefLineageEvidence> Evidence,
     IReadOnlyList<AefLineageEdge> Edges, IReadOnlyList<AefLineageDecision> Decisions, int UnsealedEvents, string TraceAvailability)
 {
+    /// <summary>State/review effects use declared historical time; full declarations and current privacy remain visible.</summary>
+    public string OverlayView => EffectiveView.HistoricalProjection;
     /// <summary>Gate decisions lead when recorded; ungated result roots remain available rather than being dropped.</summary>
     public string RootMode => GateRoots.Count > 0 ? "recorded-gates" : "recorded-result-roots; no gate recorded";
     /// <summary>Sealed producer-declared causality; effective overrides stay a separate display channel.</summary>

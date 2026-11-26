@@ -48,7 +48,7 @@ public sealed partial class AefLineageReader : IAefLineageReader
             if (chain.Problems.Any(p => p.Path != "overlays/events.ndjson" || p.Code != "uncovered"))
                 throw new EvidenceIndexException("invalid-overlay");
             if ((long)results.Length + gates.Length + evidence.Length + chain.Events.Count > limits.MaxNodes) throw Limit();
-            var view = EffectiveView.Compute(folder, documents, chain, at, policy);
+            var view = EffectiveView.ComputeHistorical(folder, documents, chain, at, policy);
             var overrides = view.Results.ToDictionary(r => r.ResultId, StringComparer.Ordinal);
             var nodes = new List<AefLineageResult>();
             foreach (var result in results)

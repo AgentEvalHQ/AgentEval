@@ -163,6 +163,64 @@ public class RequirementStatusTests
     }
 
     [Theory]
+    [InlineData(AefOverlayKind.Override)]
+    [InlineData(AefOverlayKind.Adjudicate)]
+    [InlineData(AefOverlayKind.Approve)]
+    [InlineData(AefOverlayKind.Reject)]
+    public void Resolve_HistoricalReader_FutureDecisionsDoNotAffectPastStatusButCanonicalReaderIsUnchanged(AefOverlayKind kind)
+    {
+        using var run = Run(out var hash);
+        var before = run.Snapshot();
+        var id = run.Lines("results.ndjson")[0]["resultId"]!.GetValue<string>();
+        var changesState = kind is AefOverlayKind.Override or AefOverlayKind.Adjudicate;
+        Decision(run, kind, new() { Result = id }, state: changesState ? AefState.Passed : null);
+        var past = WriterRun.Start.AddMinutes(15);
+        var boundary = WriterRun.Start.AddMinutes(30);
+        RequirementStatusReport Report(RequirementEvidenceReader reader, AefTime at)
+        {
+            var evidence = reader.Read(new(run.Dir, hash), at);
+            return new RequirementStatusResolver().Resolve(Catalogue(state: true, overrides: true), new("agent:t", "1"),
+                [evidence], at, evidence.PolicyDigest);
+        }
+        var canonical = Report(new(), past);
+        var historical = Report(new(historicalDecisions: true), past);
+        var later = Report(new(historicalDecisions: true), boundary);
+        Assert.Equal("canonical-aef/1", Assert.Single(canonical.Evidence).OverlayView);
+        Assert.Equal(EffectiveView.HistoricalProjection, Assert.Single(historical.Evidence).OverlayView);
+        Assert.Equal(Assert.Single(canonical.Evidence).OverlayDigest, Assert.Single(historical.Evidence).OverlayDigest);
+        var oldStatus = Assert.Single(historical.Requirements);
+        var newStatus = Assert.Single(later.Requirements);
+        var canonicalStatus = Assert.Single(canonical.Requirements);
+        Assert.Equal("not_met", oldStatus.Status);
+        Assert.Equal(0.4, oldStatus.Observations[0].Value);
+        Assert.Null(oldStatus.Observations[0].OverrideEvent);
+        Assert.Empty(oldStatus.Reviews);
+        if (changesState)
+        {
+            Assert.Equal("met", newStatus.Status);
+            Assert.Equal(canonicalStatus.Observations, newStatus.Observations);
+            Assert.Equal("not_met", newStatus.BaseStatus);
+            Assert.Equal(0.4, newStatus.Observations[0].Value);
+        }
+        else
+        {
+            Assert.Single(newStatus.Reviews);
+            Assert.Equal(canonicalStatus.Reviews, newStatus.Reviews);
+        }
+        Assert.All(before, file => Assert.Equal(file.Value, run.Read(file.Key)));
+    }
+
+    [Fact]
+    public void Resolve_MixedHistoricalAndCanonicalProjection_RefusesEvenWhenOverlayBytesMatch()
+    {
+        using var run = Run(out var hash);
+        var canonical = new RequirementEvidenceReader().Read(new(run.Dir, hash), Now);
+        var historical = new RequirementEvidenceReader(historicalDecisions: true).Read(new(run.Dir, hash), Now);
+        Assert.Throws<RequirementStatusException>(() => new RequirementStatusResolver().Resolve(Catalogue(), new("agent:t", "1"),
+            [canonical, historical], Now, canonical.PolicyDigest));
+    }
+
+    [Theory]
     [InlineData(false, false, "not_met")]
     [InlineData(true, false, "not_met")]
     [InlineData(false, true, "not_met")]

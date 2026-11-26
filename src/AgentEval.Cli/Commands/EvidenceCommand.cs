@@ -198,7 +198,7 @@ internal static class EvidenceCommand
             ILineageQueryService lineage = roots.Length == 0 ? new LineageQueryService() : new LineageQueryService(lookup,new AefLineageReader(),roots,policy);
             ITraceQueryService traces = roots.Length == 0 ? new TraceQueryService() : new TraceQueryService(lookup,new AefTraceReader(),roots,policy);
             IGovernanceQueryService governance = catalogue is null ? new GovernanceQueryService() : new GovernanceQueryService(lookup,
-                new BoundedRequirementEvidenceReader(new RequirementEvidenceReader()), new RequirementStatusResolver(), catalogue, roots, policy);
+                new BoundedRequirementEvidenceReader(new RequirementEvidenceReader(historicalDecisions: true)), new RequirementStatusResolver(), catalogue, roots, policy);
             ICheckpointQueryService checkpoint = checkpoints.Length == 0 ? new CheckpointQueryService() : new CheckpointQueryService(lookup, new BoundedCheckpointReader(), checkpoints, roots, policy);
             string Source() => request.SourceIds.Length == 1 ? request.SourceIds[0] : throw new ArgumentException("One exact source ID is required.");
             AefTime Time() => AefTime.Parse(request.At ?? throw new ArgumentException("An explicit view time is required."));

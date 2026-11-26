@@ -22,7 +22,8 @@ public sealed record RequirementWaiver(string RunHash, string Requirement, strin
 public sealed class RequirementEvidence
 {
     internal RequirementEvidence(string hash, AefRunDocuments documents, EffectiveView view,
-        IReadOnlyList<RequirementWaiver> waivers, IReadOnlyList<string> diagnostics, AefTime at, string policyDigest, string overlayDigest)
+        IReadOnlyList<RequirementWaiver> waivers, IReadOnlyList<string> diagnostics, AefTime at, string policyDigest, string overlayDigest,
+        bool historicalDecisions)
     {
         RunHash = hash;
         Documents = documents;
@@ -32,6 +33,7 @@ public sealed class RequirementEvidence
         At = at;
         PolicyDigest = policyDigest;
         OverlayDigest = overlayDigest;
+        OverlayView = historicalDecisions ? EffectiveView.HistoricalProjection : "canonical-aef/1";
     }
 
     internal AefRunDocuments Documents { get; }
@@ -46,6 +48,8 @@ public sealed class RequirementEvidence
     public string PolicyDigest { get; }
     /// <summary>SHA-256 of normalized verified events in file order and their shown assurance; binds the overlay inputs separately from the sealed run.</summary>
     public string OverlayDigest { get; }
+    /// <summary>Explicit overlay projection, separate from sealed evidence identity and overlay byte history.</summary>
+    public string OverlayView { get; }
     /// <summary>Verified requirement waiver history; result-only waivers are not requirement waivers.</summary>
     public IReadOnlyList<RequirementWaiver> Waivers { get; }
     /// <summary>Overlay problems and unsealed-tail notices. They never silently invalidate sealed measurements.</summary>
@@ -65,6 +69,13 @@ public sealed class RequirementStatusException(string message) : FormatException
 /// <summary>AEF-backed evidence verification and snapshot creation for the pure status resolver.</summary>
 public sealed class RequirementEvidenceReader : IRequirementEvidenceReader
 {
+    private readonly bool _historicalDecisions;
+
+    /// <summary>Uses canonical AEF overlay semantics, preserving the existing parameterless reader contract.</summary>
+    public RequirementEvidenceReader() { }
+
+    /// <summary>Explicitly chooses historical decision effects for query hosts; current privacy and verified assurance are retained.</summary>
+    public RequirementEvidenceReader(bool historicalDecisions) => _historicalDecisions = historicalDecisions;
     /// <summary>Exact scoped permission consumed from an existing trust policy's may list.</summary>
     public static string WaivePermission(string requirementId) => "requirements:waive:" + requirementId;
 
@@ -92,7 +103,8 @@ public sealed class RequirementEvidenceReader : IRequirementEvidenceReader
                 "Verify the run and select its exact sealed hash; never substitute another run.");
 
         var chain = OverlayChain.Verify(folder, documents);
-        var view = EffectiveView.Compute(folder, documents, chain, at, policy);
+        var view = _historicalDecisions ? EffectiveView.ComputeHistorical(folder, documents, chain, at, policy)
+            : EffectiveView.Compute(folder, documents, chain, at, policy);
         var events = chain.VerifiedEvents.ToDictionary(e => AefNode.String(e.Event!["eventId"])!, e => e.Event!);
         var assurances = view.Assurance.ToDictionary(a => a.Event, a => a.Shown);
         var waivers = new List<RequirementWaiver>();
@@ -111,7 +123,8 @@ public sealed class RequirementEvidenceReader : IRequirementEvidenceReader
             overlayHash.AppendData(System.Text.Encoding.UTF8.GetBytes(line.Event!.ToJsonString() + "\n"));
         overlayHash.AppendData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(view.Assurance));
         var overlayDigest = Convert.ToHexString(overlayHash.GetHashAndReset()).ToLowerInvariant();
-        return new(selection.RunHash, documents, view, waivers.AsReadOnly(), diagnostics.AsReadOnly(), at, PolicyDigest(policy), overlayDigest);
+        return new(selection.RunHash, documents, view, waivers.AsReadOnly(), diagnostics.AsReadOnly(), at, PolicyDigest(policy), overlayDigest,
+            _historicalDecisions);
     }
 
     internal static RequirementStatusException Error(string expected, string actual, string suggestion) =>
