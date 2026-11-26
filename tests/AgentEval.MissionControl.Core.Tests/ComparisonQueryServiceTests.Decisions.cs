@@ -16,7 +16,7 @@ namespace AgentEval.MissionControl.Core.Tests;
 public sealed partial class ComparisonQueryServiceTests
 {
     private sealed class DecisionClock : TimeProvider
-    { public override DateTimeOffset GetUtcNow() => DateTimeOffset.Parse("2026-11-25T12:01:00Z",System.Globalization.CultureInfo.InvariantCulture); }
+    { public override DateTimeOffset GetUtcNow() => new(2026,11,25,12,1,0,TimeSpan.Zero); }
     private DecisionCommandService Decisions(IAefDecisionJournal? journal=null,ISuiteIdentityReader? identity=null,EvidenceIndexRoot[]? roots=null) =>
         new(new SqliteEvidenceSourceLookup(Options),identity??new SuiteIdentityReader(),journal??new AefDecisionJournal(clock:new DecisionClock()),roots??[Root]);
     private DecisionPreviewRequest DecisionRequest((string Id,string Directory) run,string name,AefOverlayKind kind=AefOverlayKind.Approve)
