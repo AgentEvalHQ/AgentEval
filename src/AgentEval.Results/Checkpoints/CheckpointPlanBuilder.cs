@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using AgentEval.Results.Json;
 using AgentEval.Results.Requirements;
+using AgentEval.Results.Runs;
 
 namespace AgentEval.Results.Checkpoints;
 
