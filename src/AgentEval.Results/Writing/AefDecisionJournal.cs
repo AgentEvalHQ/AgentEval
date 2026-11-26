@@ -16,6 +16,7 @@ namespace AgentEval.Results.Writing;
 /// <summary>Bounded local decision transactions over the existing verifier, owned snapshots, overlay writer and effective view.</summary>
 public sealed class AefDecisionJournal : IAefDecisionJournal
 {
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private readonly object _owner = new();
     private readonly TrustPolicy _policy;
     private readonly IAefSigner? _signer;
@@ -38,7 +39,7 @@ public sealed class AefDecisionJournal : IAefDecisionJournal
         {
             cancellationToken.ThrowIfCancellationRequested();
             var now = _clock.GetUtcNow(); Validate(intent, now);
-            if (scope is { Length: > 4096 } || scope?.Any(char.IsControl) == true ||
+            if (scope is { Length: > 4096 } || scope is not null && (!Unicode(scope) || scope.Any(char.IsControl)) ||
                 expected is not null && new[] { expected.RunHash, expected.SnapshotDigest, expected.PolicyDigest }.Any(x => x is not null && !Hash(x)))
                 throw Refuse("invalid-input");
             var state = Capture(directory, intent, now, cancellationToken);
@@ -155,7 +156,8 @@ public sealed class AefDecisionJournal : IAefDecisionJournal
             AefOverlayKind.Adjudicate or AefOverlayKind.Acknowledge or AefOverlayKind.AcceptBaseline or AefOverlayKind.Waive) ||
             !Text(intent.Identity, 256) || intent.Identity.Any(char.IsControl) || !Text(intent.Reason, 4096) ||
             intent.Reason.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) || intent.Target.Blob is not null ||
-            intent.Target.Result is { } result && !Text(result, 1024) || intent.Target.Requirement is { } requirement && !Text(requirement, 1024) ||
+            intent.Target.Result is { } result && (!Text(result, 1024) || result.Any(char.IsControl)) ||
+            intent.Target.Requirement is { } requirement && (!Text(requirement, 1024) || requirement.Any(char.IsControl)) ||
             intent.Target.Result is not null && intent.Target.Requirement is not null) throw Refuse("invalid-input");
         if (intent.Kind == AefOverlayKind.Waive)
         {
@@ -170,7 +172,12 @@ public sealed class AefDecisionJournal : IAefDecisionJournal
         else if (intent.State is not null) throw Refuse("invalid-input");
     }
 
-    private static bool Text(string? value, int max) => !string.IsNullOrWhiteSpace(value) && value.Length <= max;
+    private static bool Text(string? value, int max) => !string.IsNullOrWhiteSpace(value) && value.Length <= max && Unicode(value);
+    private static bool Unicode(string value)
+    {
+        try { _ = StrictUtf8.GetByteCount(value); return true; }
+        catch (EncoderFallbackException) { return false; }
+    }
     private static bool Hash(string value) => value.Length == 64 && value.All(char.IsAsciiHexDigitLower);
     private static string DirectoryKey(string directory)
     {

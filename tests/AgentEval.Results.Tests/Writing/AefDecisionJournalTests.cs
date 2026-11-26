@@ -110,6 +110,24 @@ public sealed class AefDecisionJournalTests
         Assert.Equal(trusted, receipt.RequirementWaiverAuthorized); Assert.Empty(EffectiveView.Compute(run.Dir, WriterRun.Start.AddDays(1), policy).Results);
     }
 
+    [Theory] [InlineData("identity")] [InlineData("reason")] [InlineData("target")]
+    public void Preview_InvalidUnicode_RefusesRatherThanChangingTheIntendedText(string field)
+    {
+        using var run=Run();var before=run.Snapshot();var journal=new AefDecisionJournal(clock:new Clock());var intent=Intent();
+        intent=field switch{"identity"=>intent with{Identity="\ud800"},"reason"=>intent with{Reason="\ud800"},_=>intent with{Target=new(){Requirement="\ud800"}}};
+        Assert.Equal("invalid-input",Assert.Throws<AefDecisionException>(()=>journal.Preview(run.Dir,intent)).Code);Same(before,run);
+    }
+
+    [Fact]
+    public void Record_SourceChangesInsideAuthorityGuard_RefusesWithoutAddingItsOwnEvent()
+    {
+        using var run=Run();var journal=new AefDecisionJournal(clock:new Clock());var preview=journal.Preview(run.Dir,Intent());
+        var error=Assert.Throws<AefDecisionException>(()=>journal.Record(run.Dir,preview,_=>
+        {var other=AefOverlayWriter.Open(run.Dir);other.Append(AefOverlayWriterTests.Approve("external-actor"));other.SealBatch();}));
+        Assert.Equal("snapshot-changed",error.Code);Assert.False(error.WriteMayHaveOccurred);
+        var only=Assert.Single(run.Lines("overlays/events.ndjson"));Assert.Equal("external-actor",only["by"]!["identity"]!.GetValue<string>());
+    }
+
     [Fact]
     public void Record_FailedSigning_RetainsUnsealedForensicBytesAndRefusesAutomaticReuse()
     {
