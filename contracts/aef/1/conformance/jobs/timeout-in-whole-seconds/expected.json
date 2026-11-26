@@ -1,0 +1,40 @@
+{
+  "kind": "job",
+  "plan": "plan.json",
+  "runner": "../runner.json",
+  "target": "target.json",
+  "at": "2026-10-09T09:00:00Z",
+  "terminal": "job.failed",
+  "limit": "timeout",
+  "runs": [
+    {
+      "suite": {
+        "ref": "suite:support/triage-scenarios",
+        "version": "4"
+      },
+      "status": "aborted",
+      "cases": [
+        [
+          "case-1",
+          "passed"
+        ]
+      ]
+    }
+  ],
+  "spentUsd": 0.25,
+  "estimated": {
+    "cases": 3,
+    "usdLow": 0.75,
+    "usdHigh": 0.75
+  },
+  "endsAt": "2026-10-09T09:00:21Z",
+  "rules": [
+    "ENC-9",
+    "PLAN-9",
+    "PLAN-10",
+    "STRM-1",
+    "STRM-3",
+    "RUN-5"
+  ],
+  "why": "a 30-second cap: one 20-second case plus its one-second close fits; a second would exceed it, so the first run is sealed as aborted and the job fails at 21 seconds"
+}

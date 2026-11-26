@@ -335,7 +335,7 @@ public sealed class AefScriptedRunnerTests : IDisposable
     public void APlanTheReaderRefuses_IsRefused_NamingItsPlanIdAndTheDigestOfItsBytes()
     {
         var plan = Plan(suites: [("suite:s/a", "1")]);
-        plan["limits"]!["timeout"] = "PT30S";   // no seconds in an AEF duration ([ENC-9])
+        plan["limits"]!["timeout"] = "PT30.5S"; // no fractional seconds in an AEF duration ([ENC-9])
         var bytes = Encoding.UTF8.GetBytes(plan.ToJsonString());
 
         var job = Run(bytes, Target(1, Suite("suite:s/a", "1", Case("a-1"))), _ => null, Manifest());

@@ -1,0 +1,61 @@
+{
+  "kind": "job",
+  "plan": "plan.json",
+  "runner": "../runner.json",
+  "target": "target.json",
+  "at": "2026-10-09T09:00:00Z",
+  "terminal": "job.failed",
+  "limit": "timeout",
+  "runs": [
+    {
+      "suite": {
+        "ref": "suite:support/escalation-paths",
+        "version": "7"
+      },
+      "status": "completed",
+      "cases": [
+        [
+          "path-1",
+          "passed"
+        ],
+        [
+          "path-2",
+          "passed"
+        ],
+        [
+          "path-3",
+          "passed"
+        ]
+      ]
+    },
+    {
+      "suite": {
+        "ref": "suite:support/handoff",
+        "version": "3"
+      },
+      "status": "aborted",
+      "cases": [
+        [
+          "handoff-1",
+          "passed"
+        ]
+      ]
+    }
+  ],
+  "spentUsd": 1.0,
+  "estimated": {
+    "cases": 6,
+    "usdLow": 1.5,
+    "usdHigh": 1.5
+  },
+  "endsAt": "2026-10-09T09:01:22Z",
+  "rules": [
+    "ENC-9",
+    "PLAN-9",
+    "PLAN-10",
+    "STRM-1",
+    "STRM-3",
+    "RUN-5"
+  ],
+  "why": "90 seconds in either spelling: the first three cases plus close take 61 seconds; one more case plus closing fits at 82 seconds, but a fifth would exceed 90. Keep the completed first run and the partially completed aborted second run."
+}

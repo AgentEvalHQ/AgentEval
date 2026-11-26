@@ -7576,6 +7576,37 @@
    }
   },
   {
+   "id": "checkpoints/freshness-days-hours-minutes-seconds",
+   "kind": "checkpoint",
+   "classes": [
+    "Checkpoint verifier"
+   ],
+   "rules": [
+    "ENC-9",
+    "CKP-3"
+   ],
+   "path": "checkpoints/freshness-days-hours-minutes-seconds",
+   "files": {
+    "document.json": "1f9b4999dfd727ed348cc1054ee71339268365f4dca61b1914307534c06e5a27",
+    "expected.json": "c8a4131a86a2fab43b9085bc4d628710b570a65abd9a303c204159747a84f936"
+   }
+  },
+  {
+   "id": "checkpoints/freshness-duplicate-seconds",
+   "kind": "checkpoint",
+   "classes": [
+    "Checkpoint verifier"
+   ],
+   "rules": [
+    "ENC-9"
+   ],
+   "path": "checkpoints/freshness-duplicate-seconds",
+   "files": {
+    "document.json": "38e3b7ed01e5c9d6346aaf4b74e28d350136427b5e41777884098b506a27e676",
+    "expected.json": "b9993885d7462d7a21f9d3aceed9a650a3c00e5c4c414110a0c3362d398730b1"
+   }
+  },
+  {
    "id": "checkpoints/freshness-empty",
    "kind": "checkpoint",
    "classes": [
@@ -7588,6 +7619,21 @@
    "files": {
     "document.json": "b2f3d022a35a6efb596078fb3f96ca742a72f1dedac8dd6146b018322da0be1c",
     "expected.json": "30425007db09f2e108b69bafcbe61577613e4c18677504f534bd4c00edfe89af"
+   }
+  },
+  {
+   "id": "checkpoints/freshness-fractional-seconds",
+   "kind": "checkpoint",
+   "classes": [
+    "Checkpoint verifier"
+   ],
+   "rules": [
+    "ENC-9"
+   ],
+   "path": "checkpoints/freshness-fractional-seconds",
+   "files": {
+    "document.json": "43583c983b943c94feb9d100e68e2236e486448de5114c9ad9c8c4d77bc636ad",
+    "expected.json": "ef83d4fd3af9139a1ab5af7b4acb420c09ae949f409da8f1f96dc06aef1d47bf"
    }
   },
   {
@@ -7604,6 +7650,22 @@
    "files": {
     "document.json": "6835b7f5353373d749916c7c81e2dde1d84a7057ed0b29217e758218276e28fd",
     "expected.json": "327eb97114ee6a0be07ea8a26d8879aac0689f41b3383eec6f3c8650e5c7a922"
+   }
+  },
+  {
+   "id": "checkpoints/freshness-minute-and-seconds",
+   "kind": "checkpoint",
+   "classes": [
+    "Checkpoint verifier"
+   ],
+   "rules": [
+    "ENC-9",
+    "CKP-3"
+   ],
+   "path": "checkpoints/freshness-minute-and-seconds",
+   "files": {
+    "document.json": "35b50644bed972fa368cf1632ba179783c083da828c338d74f2a5566e0858849",
+    "expected.json": "57dbd3a4de107805f53faec632e4c6a814dd4f937ce2e991b9ef3fd66809996b"
    }
   },
   {
@@ -7628,12 +7690,58 @@
     "Checkpoint verifier"
    ],
    "rules": [
-    "ENC-9"
+    "ENC-9",
+    "CKP-3"
    ],
    "path": "checkpoints/freshness-seconds",
    "files": {
     "document.json": "fdb683584b0ec9aa394dafbd37a21c875cf0992b274cf3d2178e63c4105e64ef",
-    "expected.json": "1b7344e6cbdee559022174842eb6aa1e9fe5a2aff8beaa22d7573f1d8ce2f19f"
+    "expected.json": "bd5ac267407b1b154b3ba2174121b2b0ed1b3173ffd6648262cbb4be548d2f5b"
+   }
+  },
+  {
+   "id": "checkpoints/freshness-seconds-before-minutes",
+   "kind": "checkpoint",
+   "classes": [
+    "Checkpoint verifier"
+   ],
+   "rules": [
+    "ENC-9"
+   ],
+   "path": "checkpoints/freshness-seconds-before-minutes",
+   "files": {
+    "document.json": "fcaca79639a9c0c97e8548efd87d9465f4625dc1072e6325c66f4875b8916d91",
+    "expected.json": "3bf13feb69c1e9c4ea6dcb6a1b9ae4a1f7d61e48a49d224c9d02f2c3b1ecfa2d"
+   }
+  },
+  {
+   "id": "checkpoints/freshness-seconds-six-digits",
+   "kind": "checkpoint",
+   "classes": [
+    "Checkpoint verifier"
+   ],
+   "rules": [
+    "ENC-9"
+   ],
+   "path": "checkpoints/freshness-seconds-six-digits",
+   "files": {
+    "document.json": "77f8ce96123e44d7e69d7392486f3ef78dd136b264e2cf685ae4d764681138d8",
+    "expected.json": "0980888058ac210e6a4783ef1c48a0e55192cf9e9fee21b7a9e33e84e26660b5"
+   }
+  },
+  {
+   "id": "checkpoints/freshness-seconds-without-t",
+   "kind": "checkpoint",
+   "classes": [
+    "Checkpoint verifier"
+   ],
+   "rules": [
+    "ENC-9"
+   ],
+   "path": "checkpoints/freshness-seconds-without-t",
+   "files": {
+    "document.json": "60d47b09fd3ed638e45332b1320c0fe3942a625039184e6d6fe742a802f231af",
+    "expected.json": "5a527acc48813bf5c373bfcfb80fe2c0f2a4fb0cbcd41a69667a76ba6bb165e0"
    }
   },
   {
@@ -12015,6 +12123,26 @@
    }
   },
   {
+   "id": "decision-vectors/64-seconds-at-the-boundary",
+   "kind": "decision",
+   "classes": [
+    "Decision engine",
+    "Checkpoint verifier"
+   ],
+   "rules": [
+    "DEC-1",
+    "DEC-2",
+    "DEC-3",
+    "DEC-4",
+    "DEC-5",
+    "ENC-9"
+   ],
+   "path": "decision-vectors/64-seconds-at-the-boundary.json",
+   "files": {
+    "64-seconds-at-the-boundary.json": "aa2bfc36d45354e9968bc331c2bc96adb444cf2b32a563b949cf359ff5deba86"
+   }
+  },
+  {
    "id": "protocol/plans/container-without-image",
    "kind": "plan",
    "classes": [
@@ -12157,6 +12285,38 @@
    }
   },
   {
+   "id": "protocol/plans/timeout-in-fractional-seconds",
+   "kind": "plan",
+   "classes": [
+    "Runner"
+   ],
+   "rules": [
+    "PLAN-2",
+    "ENC-9"
+   ],
+   "path": "protocol/plans/timeout-in-fractional-seconds",
+   "files": {
+    "document.json": "4c4df25ab420764073f0973abca234767353af068d586de1356143bae570e39d",
+    "expected.json": "473259d0f49871e0bc81905118fffdb00b18b1aaf3e0de225c0383c054aad9d1"
+   }
+  },
+  {
+   "id": "protocol/plans/timeout-in-minutes-and-seconds",
+   "kind": "plan",
+   "classes": [
+    "Runner"
+   ],
+   "rules": [
+    "PLAN-2",
+    "ENC-9"
+   ],
+   "path": "protocol/plans/timeout-in-minutes-and-seconds",
+   "files": {
+    "document.json": "aa5258ad77515d3536cb3d2f6f8ed8f957fe893f8904c66edcc422375142feab",
+    "expected.json": "60388daa4e442e4fa50bb2b1a7b6ac7ede87ba96e304a09adc978140baa44e88"
+   }
+  },
+  {
    "id": "protocol/plans/timeout-in-seconds",
    "kind": "plan",
    "classes": [
@@ -12169,7 +12329,23 @@
    "path": "protocol/plans/timeout-in-seconds",
    "files": {
     "document.json": "0852c9eca0c5e2707487d26c85378a033299f014a43890c01f21d469dea3a708",
-    "expected.json": "73f83a0b70a2ec0d823a1d2ac3a06840b78e1153eea7df1927e76a3e872ae8af"
+    "expected.json": "eae0835dcc81b0b89acd9867459c4c7707223b6949ca4f02c0388fae0a8d2f31"
+   }
+  },
+  {
+   "id": "protocol/plans/timeout-seconds-before-minutes",
+   "kind": "plan",
+   "classes": [
+    "Runner"
+   ],
+   "rules": [
+    "PLAN-2",
+    "ENC-9"
+   ],
+   "path": "protocol/plans/timeout-seconds-before-minutes",
+   "files": {
+    "document.json": "ebb22548e92daf2655b2823b468c3ee81a3cc81eed6dd9e3f048d7014f6a7386",
+    "expected.json": "470f0b374274a0338fc499241ed9cd00444b4df6ef1ed1de6500fe9a2d4cfac9"
    }
   },
   {
@@ -15995,8 +16171,8 @@
    ],
    "path": "jobs/plan-reader-refuses",
    "files": {
-    "expected.json": "7168a5936898cb23818039ecb3ffd5dee5c81e9f7fbb8f46f8279986c45e5574",
-    "plan.json": "a43268d9ffb8c7e209bcb125ab10321401490e29d435dcbb1356abc3d12b594e",
+    "expected.json": "5f98a3e7d7f275423c6296818de8d7ab8b3310d9a06b773aee2e89b4085ee838",
+    "plan.json": "fb37f011dec6ead7700c6cfadd0d8fa15e7c215d9b1ca64d44a3ae2517936865",
     "target.json": "f3398d8e5bcabca468f42eae9e2a72c5629a0b2cf1dbe1b9506eedd966ec6910"
    }
   },
@@ -16089,6 +16265,69 @@
     "expected.json": "9371d5402fa71e0b120f961b49990d04526c5719429aaef180dff87a8a78ee28",
     "plan.json": "ad20094f02b6d93482b46d2f702bd8b4d706a5fc6da1b0075152d8efe494276a",
     "target.json": "fb09b8cc89653594d07c37f3905b9cccc1246424ddac505e5c657003276ccd95"
+   }
+  },
+  {
+   "id": "jobs/timeout-in-minute-and-seconds",
+   "kind": "job",
+   "classes": [
+    "Runner"
+   ],
+   "rules": [
+    "ENC-9",
+    "PLAN-9",
+    "PLAN-10",
+    "STRM-1",
+    "STRM-3",
+    "RUN-5"
+   ],
+   "path": "jobs/timeout-in-minute-and-seconds",
+   "files": {
+    "expected.json": "cbdb7f50c10e05b57fd900f6ef6bb67ba35a2b06b38307ec592dad346abc88ab",
+    "plan.json": "9cc88086dbfd780f48191b29daadfd851a114e63ac3148bb7ef953d0aeea5e6a",
+    "target.json": "d1a990591b647dfb6da41d31c34b26924fb5469b05150140335b7eff60cc4bc6"
+   }
+  },
+  {
+   "id": "jobs/timeout-in-ninety-seconds",
+   "kind": "job",
+   "classes": [
+    "Runner"
+   ],
+   "rules": [
+    "ENC-9",
+    "PLAN-9",
+    "PLAN-10",
+    "STRM-1",
+    "STRM-3",
+    "RUN-5"
+   ],
+   "path": "jobs/timeout-in-ninety-seconds",
+   "files": {
+    "expected.json": "cbdb7f50c10e05b57fd900f6ef6bb67ba35a2b06b38307ec592dad346abc88ab",
+    "plan.json": "1f328089182b7868df5adcfb486239c2418e83c82c57aec8c54451bbd47caa1e",
+    "target.json": "d1a990591b647dfb6da41d31c34b26924fb5469b05150140335b7eff60cc4bc6"
+   }
+  },
+  {
+   "id": "jobs/timeout-in-whole-seconds",
+   "kind": "job",
+   "classes": [
+    "Runner"
+   ],
+   "rules": [
+    "ENC-9",
+    "PLAN-9",
+    "PLAN-10",
+    "STRM-1",
+    "STRM-3",
+    "RUN-5"
+   ],
+   "path": "jobs/timeout-in-whole-seconds",
+   "files": {
+    "expected.json": "503ef0af97d68a955bdf7c2fae54f68cff31c025e8dc7ea380b0e5c4175afced",
+    "plan.json": "fef7f43cbdda781f358d837992d3d7724e9bf64d1ed567e001610c282882e1c3",
+    "target.json": "f3398d8e5bcabca468f42eae9e2a72c5629a0b2cf1dbe1b9506eedd966ec6910"
    }
   },
   {

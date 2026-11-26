@@ -15,5 +15,5 @@
     "VER-3",
     "ENC-9"
   ],
-  "why": "the plan's timeout is no duration (ENC-9 has no seconds): the reader schema refuses the plan, and its planId can be read, so the runner refuses it with job.refused naming that planId and the SHA-256 of the plan's bytes"
+  "why": "the plan's timeout is no duration (ENC-9 has no fractional seconds): the reader schema refuses the plan, and its planId can be read, so the runner refuses it with job.refused naming that planId and the SHA-256 of the plan's bytes"
 }

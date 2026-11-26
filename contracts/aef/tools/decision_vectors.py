@@ -288,6 +288,12 @@ VECTORS = [
       "exceptions": [exception("security", evidence=[OTHER]), exception("security")]},
      {"outcome": "approved_with_exceptions", "lanes": [out("waived", True, "security")],
       "reasons": ["waived:security", "outcome:approved_with_exceptions"]}),
+    ("64-seconds-at-the-boundary", "A 90-second freshness stays exact: evidence exactly 90 seconds old is fresh; "
+     "evidence one nanosecond older is stale. PT90S and PT1M30S are the same duration.",
+     {"lanes": [lane("quality", True, "passed", closed="2026-10-08T11:58:30Z", freshness="PT90S"),
+                lane("security", True, "passed", closed="2026-10-08T11:58:29.999999999Z", freshness="PT1M30S")]},
+     {"outcome": "expired", "lanes": [out("passed", True, "quality"), out("stale", True, "security")],
+      "reasons": ["stale:security", "outcome:expired"]}),
     ("59-minutes-at-the-boundary", "A freshness in minutes (ENC-9): evidence exactly 90 minutes old is fresh; evidence one "
      "nanosecond older than PT1H30M, the same 90 minutes written otherwise, is stale.",
      {"lanes": [lane("quality", True, "passed", closed="2026-10-08T10:30:00Z", freshness="PT90M"),
@@ -312,6 +318,7 @@ EXTRA_RULES = {
         "53-exception-for-more-than-the-runs", "54-exception-for-every-run")},
     # ENC-9: a duration in minutes, two spellings of one duration.
     "59-minutes-at-the-boundary": ["DEC-5", "ENC-9"],
+    "64-seconds-at-the-boundary": ["DEC-5", "ENC-9"],
     # CKP-10: a decided checkpoint's input evaluated again at the time of reading.
     "47-re-evaluated-after-expiry": ["CKP-10"],
 }

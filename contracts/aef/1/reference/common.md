@@ -103,9 +103,9 @@ Type: [id](#id)
 
 ### duration
 
-An ISO 8601 duration of days, hours and minutes (ENC-9): P, then optionally <n>D, then optionally T and <n>H, <n>M or both in that order; each n one to five digits; at least one part, and no T without one: P14D, PT36H, PT90M, P1DT12H30M.
+An ISO 8601 duration of whole days, hours, minutes and seconds (ENC-9): P, then optionally <n>D, then optionally T with optional <n>H, <n>M and <n>S in that order; each n one to five digits; at least one part, and no T without a time part: P14D, PT90M, PT90S, PT1M30S, P1DT2H3M4S.
 
-Type: string. Bounds: pattern `^P(?:[0-9]{1,5}D(?:T(?:[0-9]{1,5}H(?:[0-9]{1,5}M)?|[0-9]{1,5}M))?|T(?:[0-9]{1,5}H(?:[0-9]{1,5}M)?|[0-9]{1,5}M))$`
+Type: string. Bounds: pattern `^P(?:[0-9]{1,5}D(?:T(?:[0-9]{1,5}H(?:[0-9]{1,5}M)?(?:[0-9]{1,5}S)?|[0-9]{1,5}M(?:[0-9]{1,5}S)?|[0-9]{1,5}S))?|T(?:[0-9]{1,5}H(?:[0-9]{1,5}M)?(?:[0-9]{1,5}S)?|[0-9]{1,5}M(?:[0-9]{1,5}S)?|[0-9]{1,5}S))$`
 
 ### runRef
 
