@@ -76,8 +76,24 @@ public sealed partial class EvidenceCommandTests
         Assert.True(JsonNode.DeepEquals(preview.Json["selection"], record.Json["selection"])); Assert.True((bool)record.Json["sourceStillCurrent"]!);
         Assert.Equal(index, File.ReadAllBytes(Database));
         var after = DecisionFiles(fixture.Directory); foreach (var f in before) Assert.Equal(f.Value, after[f.Key]);
-        Assert.Empty(EffectiveView.Compute(fixture.Directory, AefTime.Parse(At), null).Assurance);
-        Assert.Single(EffectiveView.Compute(fixture.Directory, AefTime.Parse("2026-10-02T16:02:00Z"), null).Assurance);
+        // Raw AEF assurance describes all verified events. A native as-of query
+        // must separately show a future declaration without applying its effects.
+        var lineage = new LineageQueryService(new SqliteEvidenceSourceLookup(new() { DatabasePath = Database }), new AefLineageReader(), [Root]);
+        var past = lineage.Read(new(fixture.Selection.SourceId!, AefTime.Parse(At))).Data!.Graph;
+        Assert.False(Assert.Single(past.Decisions).IncludedAtViewTime);
+        var later = lineage.Read(new(fixture.Selection.SourceId!, AefTime.Parse("2026-10-02T16:02:00Z"))).Data!.Graph;
+        Assert.True(Assert.Single(later.Decisions).IncludedAtViewTime);
+        if (kind is "override" or "adjudicate")
+        {
+            Assert.Equal("failed", Assert.Single(past.Results).EffectiveState);
+            Assert.Equal("warn", Assert.Single(later.Results).EffectiveState);
+        }
+        if (kind is "approve" or "reject")
+        {
+            var details = new ResultDetailQueryService(new SqliteEvidenceSourceLookup(new() { DatabasePath = Database }), new AefResultDetailReader(), [Root]);
+            Assert.Empty(details.Result(fixture.Selection.SourceId!, fixture.ResultId, AefTime.Parse(At)).Data!.Result.Reviews);
+            Assert.Single(details.Result(fixture.Selection.SourceId!, fixture.ResultId, AefTime.Parse("2026-10-02T16:02:00Z")).Data!.Result.Reviews);
+        }
         Assert.Equal(ExitCodes.TestFailure, RunIndexedDecision(fixture, kind, preview: false).Exit);
         SameDecisionFiles(after, fixture.Directory);
     }
