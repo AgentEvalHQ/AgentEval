@@ -118,4 +118,26 @@ public sealed partial class SuiteQueryServiceTests
         selected.Clear(); Assert.Equal(QueryState.Available, service.Save(preview).State);
         Assert.Single(preview.Bundle.Checkpoint()["lanes"]![0]!["runs"]!.AsArray());
     }
+
+    [Fact]
+    public void Planning_ContextAndCancellationChangeAfterPublication_PreservesKnownDurableReceipt()
+    {
+        using var writer = Writer(); writer.BindRoots([Root]); using var cancellation = new CancellationTokenSource(); var current = true;
+        var store = new AfterPlanningStore(new CheckpointPlanningStore(Path.Combine(_root, "plans"), "workspace:generated"),
+            () => { current = false; cancellation.Cancel(); });
+        var service = new CheckpointPlanningService(new SqliteEvidenceSourceLookup(Options), [Root],
+            new Dictionary<string, Results.Checkpoints.CheckpointTemplate> { ["release"] = PlanningTemplate() }, new CheckpointPlanningReader(), store,
+            new string('d', 64), _ => { if (!current) throw new EvidenceIndexException("authority-changed"); });
+        var preview = service.Preview(PlanningRequest()).Data!; var result = service.Save(preview, cancellation.Token);
+        Assert.Equal(QueryState.Available, result.State); Assert.False(result.Data!.ContextStillCurrent);
+        Assert.Equal(preview.Bundle.Fingerprint, store.Open(preview.Bundle.CheckpointId).Fingerprint);
+        Assert.True(cancellation.IsCancellationRequested);
+    }
+
+    private sealed class AfterPlanningStore(ICheckpointPlanningStore inner, Action afterPublication) : ICheckpointPlanningStore
+    {
+        public CheckpointPlanningReceipt Save(CheckpointPlanningBundle bundle, Action<CancellationToken> guard, CancellationToken token = default)
+        { var receipt = inner.Save(bundle, guard, token); afterPublication(); return receipt; }
+        public CheckpointPlanningBundle Open(string id, CancellationToken token = default) => inner.Open(id, token);
+    }
 }

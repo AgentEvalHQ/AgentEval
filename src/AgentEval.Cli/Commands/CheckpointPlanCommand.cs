@@ -31,10 +31,10 @@ internal static class CheckpointPlanCommand
             var command = new Command(verb, "Use the configured shared checkpoint planning service.");
             var config = new Option<string?>("--config"); var request = new Option<string?>("--request-json");
             var authority = new Option<string?>("--expect-authority"); var fingerprint = new Option<string?>("--expect-fingerprint");
-            var id = new Option<string?>("--checkpoint-id"); var template = new Option<string?>("--template-json");
+            var id = new Option<string?>("--checkpoint-id"); var template = new Option<string?>("--template-json"); var templateFile = new Option<string?>("--template-file");
             var guardFile = new Option<string?>("--authority-file"); var guardHash = new Option<string?>("--expect-authority-file");
             var arguments = new Option<string?>("--arguments-file"); var json = new Option<bool>("--json");
-            foreach (var option in new Option[] { config, request, authority, fingerprint, id, template, guardFile, guardHash, arguments, json }) command.Add(option);
+            foreach (var option in new Option[] { config, request, authority, fingerprint, id, template, templateFile, guardFile, guardHash, arguments, json }) command.Add(option);
             command.SetAction((ParseResult parsed, CancellationToken token) =>
             {
                 if (parsed.GetValue(arguments) is { } file)
@@ -50,7 +50,7 @@ internal static class CheckpointPlanCommand
                     { return Task.FromResult(Emit(Console.Out, QueryState.InvalidRequest, "invalid-arguments-file")); }
                 }
                 return Task.FromResult(Run(verb, parsed.GetValue(config), parsed.GetValue(request), parsed.GetValue(authority),
-                    parsed.GetValue(fingerprint), parsed.GetValue(id), parsed.GetValue(template), parsed.GetValue(guardFile), parsed.GetValue(guardHash), Console.Out, token));
+                    parsed.GetValue(fingerprint), parsed.GetValue(id), parsed.GetValue(template), parsed.GetValue(guardFile), parsed.GetValue(guardHash), Console.Out, token, parsed.GetValue(templateFile)));
             });
             group.Add(command);
         }
@@ -59,24 +59,27 @@ internal static class CheckpointPlanCommand
 
     internal static int Run(string verb, string? configurationPath, string? requestJson, string? expectedAuthority,
         string? expectedFingerprint, string? checkpointId, string? templateJson, string? authorityFile, string? expectedAuthorityFile,
-        TextWriter output, CancellationToken token = default)
+        TextWriter output, CancellationToken token = default, string? templateFile = null)
     {
         try
         {
             token.ThrowIfCancellationRequested();
             if (configurationPath is null || !Path.IsPathFullyQualified(configurationPath) ||
                 verb is not ("preview" or "save" or "open") || (authorityFile is null) != (expectedAuthorityFile is null) ||
-                verb == "open" && (requestJson is not null || templateJson is not null || checkpointId is null) ||
+                verb == "open" && (requestJson is not null || templateJson is not null || templateFile is not null || checkpointId is null) ||
+                templateJson is not null && templateFile is not null || templateFile is not null && !Path.IsPathFullyQualified(templateFile) ||
                 verb != "open" && (requestJson is null || checkpointId is not null) || verb == "save" && (expectedFingerprint is null || expectedAuthority is null))
                 return Emit(output, QueryState.InvalidRequest, "invalid-planning-command");
             var request = requestJson is null ? null : CheckpointPlanningRequestJson.Read(Encoding.UTF8.GetBytes(requestJson));
-            IReadOnlyDictionary<string, ReadOnlyMemory<byte>>? overrides = templateJson is null ? null :
-                new Dictionary<string, ReadOnlyMemory<byte>> { [request!.TemplateId] = Encoding.UTF8.GetBytes(templateJson) };
+            var templateBytes = templateFile is not null ? RequirementCatalogueFile.ReadBytes(templateFile) : templateJson is null ? null : Encoding.UTF8.GetBytes(templateJson);
+            IReadOnlyDictionary<string, ReadOnlyMemory<byte>>? overrides = templateBytes is null ? null :
+                new Dictionary<string, ReadOnlyMemory<byte>> { [request!.TemplateId] = templateBytes };
             void Guard(CancellationToken cancellationToken)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (authorityFile is null) return;
-                if (!Path.IsPathFullyQualified(authorityFile) || Hash(RequirementCatalogueFile.ReadBytes(authorityFile)) != expectedAuthorityFile)
+                if (templateFile is not null && Hash(RequirementCatalogueFile.ReadBytes(templateFile)) != Hash(templateBytes!))
+                    throw new EvidenceIndexException("planning-template-file-changed");
+                if (authorityFile is not null && (!Path.IsPathFullyQualified(authorityFile) || Hash(RequirementCatalogueFile.ReadBytes(authorityFile)) != expectedAuthorityFile))
                     throw new EvidenceIndexException("planning-host-authority-changed");
             }
             var configuration = CheckpointPlanningConfiguration.Load(configurationPath, overrides, Guard);
@@ -109,7 +112,7 @@ internal static class CheckpointPlanCommand
     private static int Emit(TextWriter output, QueryState state, string? code, object? data = null)
     {
         var text = JsonSerializer.Serialize(new { state, code, data }, EvidenceCommand.Json);
-        if (Encoding.UTF8.GetByteCount(text) > 8 << 20) { state = QueryState.ResourceLimit; text = JsonSerializer.Serialize(new { state, code = "planning-output-limit", data = (object?)null }, EvidenceCommand.Json); }
+        if (Encoding.UTF8.GetByteCount(text) > 32 << 20) { state = QueryState.ResourceLimit; text = JsonSerializer.Serialize(new { state, code = "planning-output-limit", data = (object?)null }, EvidenceCommand.Json); }
         output.WriteLine(text);
         return state == QueryState.Available ? ExitCodes.Success : state is QueryState.InvalidRequest or QueryState.ResourceLimit or QueryState.NotConfigured ? ExitCodes.UsageError : ExitCodes.RuntimeError;
     }

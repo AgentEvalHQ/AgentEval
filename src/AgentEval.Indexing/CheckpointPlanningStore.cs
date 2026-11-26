@@ -27,8 +27,8 @@ public sealed class CheckpointPlanningStore : ICheckpointPlanningStore
     private const string Marker = "planning-store.json";
     private readonly string _root;
     private readonly string _workspaceId;
-    private static readonly HashSet<string> Names = new(StringComparer.Ordinal)
-        { "template.json", "checkpoint.json", "run-plan.json", "preview.json" };
+    private static readonly HashSet<string> Names = new(new[] { "template.json", "checkpoint.json", "run-plan.json", "preview.json" }
+        .Concat(Enumerable.Range(2, 7).Select(i => "run-plan-" + i + ".json")), StringComparer.Ordinal);
 
     /// <summary>Configures an absolute, dedicated root and workspace identity without creating any files. The host must grant ownership explicitly.</summary>
     public CheckpointPlanningStore(string root, string workspaceId, IReadOnlyList<string>? protectedEvidenceRoots = null)
@@ -107,7 +107,7 @@ public sealed class CheckpointPlanningStore : ICheckpointPlanningStore
         var directory = Path.Combine(_root, Key(checkpointId)); OrdinaryAncestors(directory);
         var metadata = AefJsonReader.ParseDocument(Read(Path.Combine(directory, "bundle.json")));
         if ((string?)metadata["schemaVersion"] != "1.0" || (string?)metadata["workspaceId"] != _workspaceId ||
-            (string?)metadata["checkpointId"] != checkpointId || metadata["files"] is not JsonObject hashes || hashes.Count is < 3 or > 4)
+            (string?)metadata["checkpointId"] != checkpointId || metadata["files"] is not JsonObject hashes || hashes.Count is < 3 or > 11)
             throw Bad("bundle owner or identity mismatch");
         if (!hashes.ContainsKey("checkpoint.json") || !hashes.ContainsKey("template.json") || !hashes.ContainsKey("preview.json")) throw Bad("required draft files absent");
         if (!Directory.EnumerateFileSystemEntries(directory).Select(Path.GetFileName).ToHashSet(StringComparer.Ordinal)

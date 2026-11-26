@@ -1,4 +1,4 @@
-﻿command agenteval
+command agenteval
     option --capture-fixture String [1..1] recursive
     option --help (-?, -h, /?, /h) Void [0..0] recursive
     option --log-file String [1..1] recursive
@@ -444,6 +444,7 @@
             option --expect-fingerprint String [1..1]
             option --json Boolean [0..1] default=false
             option --request-json String [1..1]
+            option --template-file String [1..1]
             option --template-json String [1..1]
         command preview
             option --arguments-file String [1..1]
@@ -455,6 +456,7 @@
             option --expect-fingerprint String [1..1]
             option --json Boolean [0..1] default=false
             option --request-json String [1..1]
+            option --template-file String [1..1]
             option --template-json String [1..1]
         command save
             option --arguments-file String [1..1]
@@ -466,6 +468,7 @@
             option --expect-fingerprint String [1..1]
             option --json Boolean [0..1] default=false
             option --request-json String [1..1]
+            option --template-file String [1..1]
             option --template-json String [1..1]
     command compare
         option --baseline String [1..1] required
@@ -480,16 +483,32 @@
             option --subject String [1..1]
             option --ts String [1..1]
     command decide
-        argument <run-dir> String [1..1]
+        argument <run-dir> String [0..1]
+        option --at String [1..1]
         option --by String [1..1] required
+        option --catalogue String [1..1]
+        option --expect-catalogue String [1..1]
+        option --expect-generation Int64? [1..1]
+        option --expect-instance String [1..1]
+        option --expect-policy String [1..1]
+        option --expect-run-hash String [1..1]
+        option --expect-snapshot String [1..1]
         option --expires String [1..1]
+        option --index String [1..1]
         option --json Boolean [0..1] default=false
         option --key String [1..1]
         option --kind String [1..1] required
+        option --policy String [1..1]
+        option --preview Boolean [0..1] default=false
         option --reason String [1..1] required
         option --requirement String [1..1]
         option --result String [1..1]
+        option --root-id String[] [1..100000]
+        option --root-path String[] [1..100000]
+        option --source-id String [1..1]
         option --state String [1..1]
+        option --subject String [1..1]
+        option --version String [1..1]
     command doctor
     command eval
         option --aef DirectoryInfo [1..1]
@@ -540,12 +559,15 @@
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
             option --cursor String [1..1]
+            option --expect-baseline-run String [1..1]
+            option --expect-candidate-run String [1..1]
             option --expect-catalogue String [1..1]
             option --expect-data String [1..1]
             option --expect-generation Int64? [1..1]
             option --expect-instance String [1..1]
             option --expect-manifest String [1..1]
             option --expect-policy String [1..1]
+            option --expect-run String [1..1]
             option --index String [1..1]
             option --json Boolean [0..1] default=false
             option --page-size Int32 [1..1] default=50
@@ -554,6 +576,7 @@
             option --root-id String[] [1..100000]
             option --root-path String[] [1..100000]
             option --source-id String[] [1..100000]
+            option --strict Boolean [0..1] default=false
             option --subject String [1..1]
             option --version String [1..1]
         command checkpoints
@@ -563,12 +586,15 @@
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
             option --cursor String [1..1]
+            option --expect-baseline-run String [1..1]
+            option --expect-candidate-run String [1..1]
             option --expect-catalogue String [1..1]
             option --expect-data String [1..1]
             option --expect-generation Int64? [1..1]
             option --expect-instance String [1..1]
             option --expect-manifest String [1..1]
             option --expect-policy String [1..1]
+            option --expect-run String [1..1]
             option --index String [1..1]
             option --json Boolean [0..1] default=false
             option --page-size Int32 [1..1] default=50
@@ -577,6 +603,34 @@
             option --root-id String[] [1..100000]
             option --root-path String[] [1..100000]
             option --source-id String[] [1..100000]
+            option --strict Boolean [0..1] default=false
+            option --subject String [1..1]
+            option --version String [1..1]
+        command compare
+            option --arguments-file String [1..1]
+            option --at String [1..1]
+            option --catalogue String [1..1]
+            option --checkpoint-config String[] [1..100000]
+            option --checkpoint-id String [1..1]
+            option --cursor String [1..1]
+            option --expect-baseline-run String [1..1]
+            option --expect-candidate-run String [1..1]
+            option --expect-catalogue String [1..1]
+            option --expect-data String [1..1]
+            option --expect-generation Int64? [1..1]
+            option --expect-instance String [1..1]
+            option --expect-manifest String [1..1]
+            option --expect-policy String [1..1]
+            option --expect-run String [1..1]
+            option --index String [1..1]
+            option --json Boolean [0..1] default=false
+            option --page-size Int32 [1..1] default=50
+            option --policy String [1..1]
+            option --result-id String [1..1]
+            option --root-id String[] [1..100000]
+            option --root-path String[] [1..100000]
+            option --source-id String[] [1..100000]
+            option --strict Boolean [0..1] default=false
             option --subject String [1..1]
             option --version String [1..1]
         command fields
@@ -586,12 +640,15 @@
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
             option --cursor String [1..1]
+            option --expect-baseline-run String [1..1]
+            option --expect-candidate-run String [1..1]
             option --expect-catalogue String [1..1]
             option --expect-data String [1..1]
             option --expect-generation Int64? [1..1]
             option --expect-instance String [1..1]
             option --expect-manifest String [1..1]
             option --expect-policy String [1..1]
+            option --expect-run String [1..1]
             option --index String [1..1]
             option --json Boolean [0..1] default=false
             option --page-size Int32 [1..1] default=50
@@ -600,6 +657,34 @@
             option --root-id String[] [1..100000]
             option --root-path String[] [1..100000]
             option --source-id String[] [1..100000]
+            option --strict Boolean [0..1] default=false
+            option --subject String [1..1]
+            option --version String [1..1]
+        command lineage
+            option --arguments-file String [1..1]
+            option --at String [1..1]
+            option --catalogue String [1..1]
+            option --checkpoint-config String[] [1..100000]
+            option --checkpoint-id String [1..1]
+            option --cursor String [1..1]
+            option --expect-baseline-run String [1..1]
+            option --expect-candidate-run String [1..1]
+            option --expect-catalogue String [1..1]
+            option --expect-data String [1..1]
+            option --expect-generation Int64? [1..1]
+            option --expect-instance String [1..1]
+            option --expect-manifest String [1..1]
+            option --expect-policy String [1..1]
+            option --expect-run String [1..1]
+            option --index String [1..1]
+            option --json Boolean [0..1] default=false
+            option --page-size Int32 [1..1] default=50
+            option --policy String [1..1]
+            option --result-id String [1..1]
+            option --root-id String[] [1..100000]
+            option --root-path String[] [1..100000]
+            option --source-id String[] [1..100000]
+            option --strict Boolean [0..1] default=false
             option --subject String [1..1]
             option --version String [1..1]
         command metrics
@@ -609,12 +694,15 @@
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
             option --cursor String [1..1]
+            option --expect-baseline-run String [1..1]
+            option --expect-candidate-run String [1..1]
             option --expect-catalogue String [1..1]
             option --expect-data String [1..1]
             option --expect-generation Int64? [1..1]
             option --expect-instance String [1..1]
             option --expect-manifest String [1..1]
             option --expect-policy String [1..1]
+            option --expect-run String [1..1]
             option --index String [1..1]
             option --json Boolean [0..1] default=false
             option --page-size Int32 [1..1] default=50
@@ -623,6 +711,7 @@
             option --root-id String[] [1..100000]
             option --root-path String[] [1..100000]
             option --source-id String[] [1..100000]
+            option --strict Boolean [0..1] default=false
             option --subject String [1..1]
             option --version String [1..1]
         command requirements
@@ -632,12 +721,15 @@
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
             option --cursor String [1..1]
+            option --expect-baseline-run String [1..1]
+            option --expect-candidate-run String [1..1]
             option --expect-catalogue String [1..1]
             option --expect-data String [1..1]
             option --expect-generation Int64? [1..1]
             option --expect-instance String [1..1]
             option --expect-manifest String [1..1]
             option --expect-policy String [1..1]
+            option --expect-run String [1..1]
             option --index String [1..1]
             option --json Boolean [0..1] default=false
             option --page-size Int32 [1..1] default=50
@@ -646,6 +738,7 @@
             option --root-id String[] [1..100000]
             option --root-path String[] [1..100000]
             option --source-id String[] [1..100000]
+            option --strict Boolean [0..1] default=false
             option --subject String [1..1]
             option --version String [1..1]
         command result
@@ -655,12 +748,15 @@
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
             option --cursor String [1..1]
+            option --expect-baseline-run String [1..1]
+            option --expect-candidate-run String [1..1]
             option --expect-catalogue String [1..1]
             option --expect-data String [1..1]
             option --expect-generation Int64? [1..1]
             option --expect-instance String [1..1]
             option --expect-manifest String [1..1]
             option --expect-policy String [1..1]
+            option --expect-run String [1..1]
             option --index String [1..1]
             option --json Boolean [0..1] default=false
             option --page-size Int32 [1..1] default=50
@@ -669,6 +765,7 @@
             option --root-id String[] [1..100000]
             option --root-path String[] [1..100000]
             option --source-id String[] [1..100000]
+            option --strict Boolean [0..1] default=false
             option --subject String [1..1]
             option --version String [1..1]
         command results
@@ -678,12 +775,15 @@
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
             option --cursor String [1..1]
+            option --expect-baseline-run String [1..1]
+            option --expect-candidate-run String [1..1]
             option --expect-catalogue String [1..1]
             option --expect-data String [1..1]
             option --expect-generation Int64? [1..1]
             option --expect-instance String [1..1]
             option --expect-manifest String [1..1]
             option --expect-policy String [1..1]
+            option --expect-run String [1..1]
             option --index String [1..1]
             option --json Boolean [0..1] default=false
             option --page-size Int32 [1..1] default=50
@@ -692,6 +792,7 @@
             option --root-id String[] [1..100000]
             option --root-path String[] [1..100000]
             option --source-id String[] [1..100000]
+            option --strict Boolean [0..1] default=false
             option --subject String [1..1]
             option --version String [1..1]
         command sources
@@ -701,12 +802,15 @@
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
             option --cursor String [1..1]
+            option --expect-baseline-run String [1..1]
+            option --expect-candidate-run String [1..1]
             option --expect-catalogue String [1..1]
             option --expect-data String [1..1]
             option --expect-generation Int64? [1..1]
             option --expect-instance String [1..1]
             option --expect-manifest String [1..1]
             option --expect-policy String [1..1]
+            option --expect-run String [1..1]
             option --index String [1..1]
             option --json Boolean [0..1] default=false
             option --page-size Int32 [1..1] default=50
@@ -715,6 +819,7 @@
             option --root-id String[] [1..100000]
             option --root-path String[] [1..100000]
             option --source-id String[] [1..100000]
+            option --strict Boolean [0..1] default=false
             option --subject String [1..1]
             option --version String [1..1]
         command spans
@@ -724,12 +829,15 @@
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
             option --cursor String [1..1]
+            option --expect-baseline-run String [1..1]
+            option --expect-candidate-run String [1..1]
             option --expect-catalogue String [1..1]
             option --expect-data String [1..1]
             option --expect-generation Int64? [1..1]
             option --expect-instance String [1..1]
             option --expect-manifest String [1..1]
             option --expect-policy String [1..1]
+            option --expect-run String [1..1]
             option --index String [1..1]
             option --json Boolean [0..1] default=false
             option --page-size Int32 [1..1] default=50
@@ -738,6 +846,7 @@
             option --root-id String[] [1..100000]
             option --root-path String[] [1..100000]
             option --source-id String[] [1..100000]
+            option --strict Boolean [0..1] default=false
             option --subject String [1..1]
             option --version String [1..1]
         command suite
@@ -747,12 +856,15 @@
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
             option --cursor String [1..1]
+            option --expect-baseline-run String [1..1]
+            option --expect-candidate-run String [1..1]
             option --expect-catalogue String [1..1]
             option --expect-data String [1..1]
             option --expect-generation Int64? [1..1]
             option --expect-instance String [1..1]
             option --expect-manifest String [1..1]
             option --expect-policy String [1..1]
+            option --expect-run String [1..1]
             option --index String [1..1]
             option --json Boolean [0..1] default=false
             option --page-size Int32 [1..1] default=50
@@ -761,6 +873,34 @@
             option --root-id String[] [1..100000]
             option --root-path String[] [1..100000]
             option --source-id String[] [1..100000]
+            option --strict Boolean [0..1] default=false
+            option --subject String [1..1]
+            option --version String [1..1]
+        command trace
+            option --arguments-file String [1..1]
+            option --at String [1..1]
+            option --catalogue String [1..1]
+            option --checkpoint-config String[] [1..100000]
+            option --checkpoint-id String [1..1]
+            option --cursor String [1..1]
+            option --expect-baseline-run String [1..1]
+            option --expect-candidate-run String [1..1]
+            option --expect-catalogue String [1..1]
+            option --expect-data String [1..1]
+            option --expect-generation Int64? [1..1]
+            option --expect-instance String [1..1]
+            option --expect-manifest String [1..1]
+            option --expect-policy String [1..1]
+            option --expect-run String [1..1]
+            option --index String [1..1]
+            option --json Boolean [0..1] default=false
+            option --page-size Int32 [1..1] default=50
+            option --policy String [1..1]
+            option --result-id String [1..1]
+            option --root-id String[] [1..100000]
+            option --root-path String[] [1..100000]
+            option --source-id String[] [1..100000]
+            option --strict Boolean [0..1] default=false
             option --subject String [1..1]
             option --version String [1..1]
     command gatekeeper

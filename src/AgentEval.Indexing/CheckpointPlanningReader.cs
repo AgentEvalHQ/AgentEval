@@ -38,6 +38,9 @@ public sealed class CheckpointPlanningBundle
     public JsonObject Checkpoint() => AefJsonReader.ParseDocument(_files["checkpoint.json"]);
     /// <summary>A detached canonical run plan, or typed absence when there is no missing suite work.</summary>
     public JsonObject? Plan() => _files.TryGetValue("run-plan.json", out var bytes) ? AefJsonReader.ParseDocument(bytes) : null;
+    /// <summary>All canonical missing-work plans, in explicit job order. Repeated suites use separate plans rather than an invalid duplicate suite.</summary>
+    public IReadOnlyList<JsonObject> Plans() => _files.Where(p => p.Key == "run-plan.json" || p.Key.StartsWith("run-plan-", StringComparison.Ordinal))
+        .OrderBy(p => p.Key == "run-plan.json" ? "0" : p.Key, StringComparer.Ordinal).Select(p => AefJsonReader.ParseDocument(p.Value)).ToArray();
     /// <summary>Detached lane/refusal/provenance report, including the explicitly labelled projected decision.</summary>
     public JsonObject Report() => AefJsonReader.ParseDocument(_files["preview.json"]);
     /// <summary>Detached original template, checkpoint, optional plan and preview bytes; no storage paths.</summary>
@@ -99,12 +102,14 @@ public sealed class CheckpointPlanningReader : ICheckpointPlanningReader
                 throw new EvidenceIndexException("invalid-planning-selection");
             var storeAll = AefRunStore.Combine(stores); var reports = new JsonArray(); var inputs = new List<LaneInput>();
             var checkpointSubject = CheckpointSubject.Read(checkpoint); var missingSuites = new JsonArray();
+            var additionalRuns = new List<JsonObject>();
             foreach (var lane in lanes)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var name = (string)lane["lane"]!; var rule = LaneRule.Read(lane["rule"]);
                 var suites = plan["suites"]!.AsArray().Cast<JsonObject>().Where(s => (string?)s["lane"] == name).ToArray();
                 if (suites.Length == 0) throw Bad("lane '" + name + "' has no exact suite in the template");
+                if (rule is EvidencePresentRule { Runs: > 8 }) throw new EvidenceIndexException("planning-run-count-limit");
                 var refusals = new JsonArray(); var accepted = new List<AefStoredRun>();
                 foreach (var selected in selections.Where(s => s.Lane == name))
                 {
@@ -115,6 +120,7 @@ public sealed class CheckpointPlanningReader : ICheckpointPlanningReader
                         !LaneEvaluator.IsEligible(run, checkpointSubject, rule.Suite) ? "completed-live-evidence-required" :
                         AefTime.Parse(run.ClosedAt!) > at ? "future-capture" :
                         (string?)lane["freshness"] is { } freshness && AefTime.Parse(run.ClosedAt!).AddSeconds(AefDuration.Seconds(freshness)) < at ? "stale" : null;
+                    if (reason is null && accepted.Any(r => r.RunId == run.RunId && r.RunHash.Value == run.RunHash.Value)) reason = "duplicate-run";
                     if (reason is not null) { refusals.Add(new JsonObject { ["sourceId"] = selected.SourceId, ["reason"] = reason }); continue; }
                     accepted.Add(run);
                     lane["runs"]!.AsArray().Add(new JsonObject
@@ -123,10 +129,13 @@ public sealed class CheckpointPlanningReader : ICheckpointPlanningReader
                     });
                 }
                 var evaluation = LaneEvaluator.Evaluate(lane, checkpointSubject, storeAll, at.ToString());
+                if (rule is ComparisonRule && accepted.Count > 1) throw Bad("comparison lane '" + name + "' needs exactly one candidate; select its baseline separately");
                 inputs.Add(new(name, (bool)lane["blocking"]!, evaluation.Result?.ToEvidence(), (string?)lane["freshness"],
                     accepted.Select(r => r.RunHash.Value).Distinct(StringComparer.Ordinal).ToArray()));
-                foreach (var suite in suites)
-                    if (!accepted.Any(r => Matches(suite, r.Run["suite"]))) missingSuites.Add(suite.DeepClone());
+                var absent = suites.Where(s => !accepted.Any(r => Matches(s, r.Run["suite"]))).ToArray();
+                foreach (var suite in absent) missingSuites.Add(suite.DeepClone());
+                if (rule is EvidencePresentRule present)
+                    for (var i = 0; i < present.Runs - accepted.Count - absent.Length; i++) additionalRuns.Add(suites[i % suites.Length]);
                 reports.Add(new JsonObject
                 {
                     ["lane"] = name, ["ruleKind"] = rule.Kind, ["blocking"] = (bool)lane["blocking"]!,
@@ -140,6 +149,14 @@ public sealed class CheckpointPlanningReader : ICheckpointPlanningReader
             }
             // Suites without a named lane cannot be assigned evidence safely. Template validation reports this field explicitly.
             if (plan["suites"]!.AsArray().Any(s => (string?)s?["lane"] is null)) throw Bad("suites[].lane is required for planning");
+            var jobs = new List<JsonArray> { missingSuites };
+            foreach (var suite in additionalRuns)
+            {
+                var job = jobs.FirstOrDefault(j => !j.Cast<JsonObject>().Any(s => (string?)s["ref"] == (string?)suite["ref"] && (string?)s["version"] == (string?)suite["version"]));
+                if (job is null) { if (jobs.Count >= 8) throw new EvidenceIndexException("planning-job-count-limit"); job = new JsonArray(); jobs.Add(job); }
+                job.Add(suite.DeepClone());
+            }
+            jobs.RemoveAll(j => j.Count == 0);
             var projected = CheckpointDecisionJson.Write(CheckpointDecision.Decide(new(subject.Version, at, inputs)));
             var report = new JsonObject
             {
@@ -147,8 +164,9 @@ public sealed class CheckpointPlanningReader : ICheckpointPlanningReader
                 ["templateDigest"] = template.Digest, ["catalogueDigest"] = catalogue?.Digest,
                 ["policyDigest"] = RequirementEvidenceReader.PolicyDigest(policy), ["lanes"] = reports, ["sources"] = sources,
                 ["projectedDecision"] = projected, ["decisionRecorded"] = false, ["approvalToSpend"] = false,
-                ["captureLimitBytes"] = 64L << 20, ["selectionLimit"] = 8, ["capturedBytes"] = (64L << 20) - remaining,
-                ["planState"] = missingSuites.Count == 0 ? "no-missing-suite-work" : "missing-suite-work",
+                ["captureLimitBytes"] = 64L << 20, ["selectionLimit"] = 8, ["jobLimit"] = 8, ["capturedBytes"] = (64L << 20) - remaining,
+                ["planState"] = jobs.Count == 0 ? "no-missing-suite-work" : "missing-suite-work",
+                ["planCount"] = jobs.Count, ["plannedRunCount"] = jobs.Sum(j => j.Count),
                 ["baselineSources"] = new JsonArray(selections.Where(s => s.Lane is null).Select(s => (JsonNode?)new JsonObject
                     { ["sourceId"] = s.SourceId, ["runId"] = runs[s.SourceId].RunId, ["runHash"] = s.RunHash }).ToArray())
             };
@@ -158,9 +176,10 @@ public sealed class CheckpointPlanningReader : ICheckpointPlanningReader
             Validate("checkpoint", checkpoint);
             var files = new Dictionary<string, byte[]> { ["template.json"] = template.ToBytes(),
                 ["checkpoint.json"] = AefJsonWriter.Document(checkpoint, 1 << 20), ["preview.json"] = AefJsonWriter.Document(report, 1 << 20) };
-            if (missingSuites.Count > 0)
+            for (var i = 0; i < jobs.Count; i++)
             {
-                plan["suites"] = missingSuites; Validate("run-plan", plan); files["run-plan.json"] = AefJsonWriter.Document(plan, 1 << 20);
+                var job = plan.DeepClone().AsObject(); job["suites"] = jobs[i]; job["planId"] = i == 0 ? planId : planId + "-" + (i + 1);
+                Validate("run-plan", job); files[i == 0 ? "run-plan.json" : "run-plan-" + (i + 1) + ".json"] = AefJsonWriter.Document(job, 1 << 20);
             }
             cancellationToken.ThrowIfCancellationRequested();
             return new(files);

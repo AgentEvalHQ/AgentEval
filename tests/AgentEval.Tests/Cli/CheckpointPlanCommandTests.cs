@@ -127,4 +127,29 @@ public sealed partial class EvidenceCommandTests
             Assert.Empty(parsed.Errors); Assert.Equal(verb, parsed.CommandResult.Command.Name);
         }
     }
+
+    [Fact]
+    public void PlanningCli_ExplicitLargeTemplateFile_PreservesOriginalBytesWithoutAShellLengthLimit()
+    {
+        var path = PlanningConfig(); var recipe = JsonNode.Parse(PlanningRecipe)!; recipe["version"] = "2";
+        recipe["description"] = new string('x', 4000);
+        // Whitespace belongs to the exact source identity and can legitimately exceed an inline command limit.
+        var bytes = Encoding.UTF8.GetBytes(recipe.ToJsonString() + new string(' ', 40000)); var templateFile = Path.Combine(_temporary, "large-template.json");
+        File.WriteAllBytes(templateFile, bytes); using var output = new StringWriter();
+        var code = CheckpointPlanCommand.Run("preview", path, PlanningIntent(), null, null, null, null, null, null, output, templateFile: templateFile);
+        Assert.Equal(ExitCodes.Success, code); var result = JsonNode.Parse(output.ToString())!;
+        Assert.Equal(bytes, Encoding.UTF8.GetBytes((string)result["data"]!["files"]!["template.json"]!["utf8"]!));
+        Assert.False(Directory.Exists(Path.Combine(_temporary, "plans")));
+    }
+
+    [Fact]
+    public void PlanningCli_ReadOnlyEntryPoints_BypassGlobalDiagnosticWritersAndNeverTreatSaveAsPure()
+    {
+        var tree = CliCommandTree.Build();
+        foreach (var verb in new[] { "preview", "open", "save" })
+        {
+            var parsed = tree.Root.Parse(["checkpoint-plan", verb, "--config=generated.json"]);
+            Assert.Equal(verb != "save", CheckpointPlanCommand.IsReadOnlyInvocation(parsed, tree.Root));
+        }
+    }
 }

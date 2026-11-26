@@ -169,5 +169,52 @@ public sealed class CheckpointPlanningTests : IDisposable
         Assert.NotNull(store.Save(Preview(), _ => { }));
     }
 
+    [Theory]
+    [InlineData(2, false, 2)]
+    [InlineData(3, false, 3)]
+    [InlineData(3, true, 2)]
+    public void Preview_RequiredRunCount_GeneratesDistinctCanonicalPlansForOnlyMissingRuns(int needed, bool adoptOne, int expectedPlans)
+    {
+        var recipe = Template().ToJson(); recipe["lanes"]![0]!["rule"]!["runs"] = needed;
+        var template = new CheckpointTemplateReader().Read(Encoding.UTF8.GetBytes(recipe.ToJsonString()));
+        var bundle = Preview(template, adoptOne ? [Run()] : []);
+        Assert.Equal(expectedPlans, bundle.Plans().Count); Assert.Equal(expectedPlans, (int)bundle.Report()["plannedRunCount"]!);
+        Assert.Equal(expectedPlans, bundle.Plans().Select(p => (string)p["planId"]!).Distinct().Count());
+        foreach (var plan in bundle.Plans()) { Assert.Single(plan["suites"]!.AsArray()); Assert.Null(AefSchemas.Writer.Validate("run-plan", plan)); }
+        var store = new CheckpointPlanningStore(Path.Combine(_root, "plans"), "workspace:generated");
+        store.Save(bundle, _ => { }); Assert.Equal(bundle.Fingerprint, store.Open(bundle.CheckpointId).Fingerprint);
+        Assert.Equal(expectedPlans, store.Open(bundle.CheckpointId).Plans().Count);
+    }
+
+    [Fact]
+    public void Preview_RequirementBeyondBoundedPlanningCapacity_RefusesInsteadOfReturningAnIncompletePlan()
+    {
+        var recipe = Template().ToJson(); recipe["lanes"]![0]!["rule"]!["runs"] = 9;
+        var template = new CheckpointTemplateReader().Read(Encoding.UTF8.GetBytes(recipe.ToJsonString()));
+        Assert.Equal("planning-run-count-limit", Assert.Throws<EvidenceIndexException>(() => Preview(template)).Code);
+    }
+
+    [Fact]
+    public void Preview_TwoSourceCopiesOfOneRun_DoNotSatisfyATwoRunRequirement()
+    {
+        var recipe = Template().ToJson(); recipe["lanes"]![0]!["rule"]!["runs"] = 2;
+        var template = new CheckpointTemplateReader().Read(Encoding.UTF8.GetBytes(recipe.ToJsonString())); var run = Run();
+        var duplicate = run with { SourceId = new string('b', 64) }; var bundle = Preview(template, [run, duplicate]);
+        Assert.Single(bundle.Checkpoint()["lanes"]![0]!["runs"]!.AsArray()); Assert.Single(bundle.Plans());
+        Assert.Equal("duplicate-run", (string?)bundle.Report()["lanes"]![0]!["refusals"]![0]!["reason"]);
+    }
+
+    [Fact]
+    public void Store_CancellationRequestedByFinalGuard_RefusesBeforeMoveAndPreservesExistingDecidedBytes()
+    {
+        var path = Path.Combine(_root, "plans"); var store = new CheckpointPlanningStore(path, "workspace:generated");
+        using var cancellation = new CancellationTokenSource(); var calls = 0;
+        Assert.Throws<OperationCanceledException>(() => store.Save(Preview(), _ => { if (++calls == 3) cancellation.Cancel(); }, cancellation.Token));
+        Assert.Empty(Directory.GetDirectories(path)); store.Save(Preview(), _ => { });
+        var checkpoint = Directory.GetFiles(path, "checkpoint.json", SearchOption.AllDirectories).Single();
+        var frozen = "GENERATED decided sentinel, deliberately not a valid draft"; File.WriteAllText(checkpoint, frozen);
+        Assert.Throws<IOException>(() => store.Save(Preview(), _ => { })); Assert.Equal(frozen, File.ReadAllText(checkpoint));
+    }
+
     public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
 }
