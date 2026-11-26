@@ -11,6 +11,8 @@ using AgentEval.Models;
 
 namespace AgentEval.RecordedTools.Tests;
 
+// Activity listeners observe process-wide sources; recorder tests share one serial collection.
+[Collection("Recorded activity sources")]
 public sealed class RecordingBoundaryTests
 {
     [Theory]

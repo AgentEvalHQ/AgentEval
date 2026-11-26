@@ -8,6 +8,7 @@ using Microsoft.Extensions.AI;
 namespace AgentEval.RecordedTools.Tests;
 
 // Offline unit inputs exercise production boundaries; they are not live-runtime acceptance evidence.
+[Collection("Recorded activity sources")]
 public sealed class RuntimeBoundaryTests
 {
     [Theory]
