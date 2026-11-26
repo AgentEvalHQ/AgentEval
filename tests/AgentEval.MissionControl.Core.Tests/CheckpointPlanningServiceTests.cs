@@ -52,9 +52,15 @@ public sealed partial class SuiteQueryServiceTests
         var preview = service.Preview(request); Assert.Equal(QueryState.Available, preview.State);
         Assert.False(Directory.Exists(Path.Combine(_root, "plans"))); Assert.Null(preview.Data!.Bundle.Plan());
         Assert.Equal("1", preview.Data.Subject.Version); Assert.Null(preview.Data.Subject.ResolvedFrom);
+        Assert.Equal(preview.Data.AuthorityDigest, (string?)preview.Data.Bundle.Report()["authorityDigest"]);
+        var provenance = preview.Data.Bundle.Report()["sources"]![0]!;
+        Assert.Equal(request.Evidence[0].Binding.IndexInstanceId, (string?)provenance["indexInstanceId"]);
+        Assert.Equal(request.Evidence[0].Binding.IndexGeneration, (long)provenance["indexGeneration"]!);
+        Assert.Equal("1", (string?)provenance["subject"]!["version"]); Assert.NotNull(provenance["endedAt"]);
         var saved = service.Save(preview.Data); Assert.Equal(QueryState.Available, saved.State); Assert.True(saved.Data!.ContextStillCurrent);
         var reopened = service.Open(request.CheckpointId, saved.Data.Receipt.Fingerprint);
         Assert.Equal(QueryState.Available, reopened.State); Assert.Equal(preview.Data.Bundle.Fingerprint, reopened.Data!.Fingerprint);
+        Assert.Equal(CheckpointPlanningRequestJson.Write(request), CheckpointPlanningRequestJson.Write(CheckpointPlanningRequestJson.ReadSaved(reopened.Data)));
         Assert.Equal(QueryState.Unavailable, service.Save(preview.Data).State);
         Assert.Equal(QueryState.StaleCursor, service.Open(request.CheckpointId, new string('0', 64)).State);
     }

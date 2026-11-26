@@ -16,7 +16,8 @@ using AgentEval.Results.Writing;
 namespace AgentEval.Indexing;
 
 /// <summary>An explicit source for one lane, or a comparison baseline when Lane is null. Paths are host-resolved only.</summary>
-public sealed record PlanningRunSelection(string SourceId, string? Lane, string Directory, string RunHash);
+public sealed record PlanningRunSelection(string SourceId, string? Lane, string Directory, string RunHash,
+    string? IndexInstanceId = null, long? IndexGeneration = null);
 
 /// <summary>Detached immutable planning bytes. The projected decision is explanatory, never a recorded approval.</summary>
 public sealed class CheckpointPlanningBundle
@@ -54,7 +55,7 @@ public interface ICheckpointPlanningReader
     /// <summary>At most eight source selections, 64 lanes, 64 MiB captured bytes and 100,000 result/lane pairs. No writes or jobs.</summary>
     CheckpointPlanningBundle Preview(CheckpointTemplate template, CheckpointPlanningSubject subject, string checkpointId,
         string planId, RequirementCatalogue? catalogue, IReadOnlyList<PlanningRunSelection> selections, AefTime at,
-        TrustPolicy? policy = null, CancellationToken cancellationToken = default);
+        TrustPolicy? policy = null, CancellationToken cancellationToken = default, string? authorityDigest = null, string? templateId = null);
 }
 
 /// <summary>Owned-snapshot planning adapter. Missing, stale, failed and incomparable evidence stay distinct.</summary>
@@ -63,11 +64,12 @@ public sealed class CheckpointPlanningReader : ICheckpointPlanningReader
     /// <inheritdoc />
     public CheckpointPlanningBundle Preview(CheckpointTemplate template, CheckpointPlanningSubject subject, string checkpointId,
         string planId, RequirementCatalogue? catalogue, IReadOnlyList<PlanningRunSelection> selections, AefTime at,
-        TrustPolicy? policy = null, CancellationToken cancellationToken = default)
+        TrustPolicy? policy = null, CancellationToken cancellationToken = default, string? authorityDigest = null, string? templateId = null)
     {
         ArgumentNullException.ThrowIfNull(selections);
         cancellationToken.ThrowIfCancellationRequested();
         if (!at.IsValid || selections.Count > 8) throw new EvidenceIndexException("planning-limit-or-time");
+        if (authorityDigest is not null && !ValidHash(authorityDigest)) throw new EvidenceIndexException("invalid-planning-authority");
         var artifact = CheckpointPlanBuilder.Build(template, subject, checkpointId, planId, catalogue);
         var checkpoint = artifact.Checkpoint(); var plan = artifact.Plan();
         var lanes = checkpoint["lanes"]!.AsArray().Cast<JsonObject>().ToArray();
@@ -95,10 +97,14 @@ public sealed class CheckpointPlanningReader : ICheckpointPlanningReader
                 if (rows * lanes.Length > 100_000) throw new EvidenceIndexException("planning-row-limit");
                 runs.Add(selection.SourceId, run); stores.Add(store);
                 sources.Add(new JsonObject { ["sourceId"] = selection.SourceId, ["runId"] = run.RunId, ["runHash"] = selection.RunHash,
-                    ["snapshotDigest"] = AefRunFinalizer.SnapshotDigest(AefRunFolder.Open(snapshot.FullName), cancellationToken) });
+                    ["snapshotDigest"] = AefRunFinalizer.SnapshotDigest(AefRunFolder.Open(snapshot.FullName), cancellationToken),
+                    ["subject"] = run.Run["subject"]?.DeepClone(), ["suite"] = run.Run["suite"]?.DeepClone(), ["producer"] = run.Run["producer"]?.DeepClone(),
+                    ["deployment"] = run.Run["deployment"]?.DeepClone(), ["endedAt"] = run.ClosedAt,
+                    ["indexInstanceId"] = selection.IndexInstanceId, ["indexGeneration"] = selection.IndexGeneration,
+                    ["runStatus"] = run.Run["status"]?.DeepClone(), ["targetMode"] = run.Run["execution"]?["targetMode"]?.DeepClone() });
             }
             // A source repeated across lanes must retain its exact hash and location.
-            if (selections.GroupBy(s => s.SourceId).Any(g => g.Select(s => (s.Directory, s.RunHash)).Distinct().Count() != 1))
+            if (selections.GroupBy(s => s.SourceId).Any(g => g.Select(s => (s.Directory, s.RunHash, s.IndexInstanceId, s.IndexGeneration)).Distinct().Count() != 1))
                 throw new EvidenceIndexException("invalid-planning-selection");
             var storeAll = AefRunStore.Combine(stores); var reports = new JsonArray(); var inputs = new List<LaneInput>();
             var checkpointSubject = CheckpointSubject.Read(checkpoint); var missingSuites = new JsonArray();
@@ -129,6 +135,7 @@ public sealed class CheckpointPlanningReader : ICheckpointPlanningReader
                     });
                 }
                 var evaluation = LaneEvaluator.Evaluate(lane, checkpointSubject, storeAll, at.ToString());
+                if (evaluation.ReadsUnknown) throw new EvidenceIndexException("planning-unverifiable-evidence");
                 if (rule is ComparisonRule && accepted.Count > 1) throw Bad("comparison lane '" + name + "' needs exactly one candidate; select its baseline separately");
                 inputs.Add(new(name, (bool)lane["blocking"]!, evaluation.Result?.ToEvidence(), (string?)lane["freshness"],
                     accepted.Select(r => r.RunHash.Value).Distinct(StringComparer.Ordinal).ToArray()));
@@ -143,6 +150,7 @@ public sealed class CheckpointPlanningReader : ICheckpointPlanningReader
                     ["freshness"] = lane["freshness"]?.DeepClone(), ["requirements"] = lane["requirements"]?.DeepClone(),
                     ["runs"] = lane["runs"]!.DeepClone(), ["refusals"] = refusals,
                     ["evidenceStatus"] = evaluation.Result is null ? "missing" : LaneResult.StatusName(evaluation.Result.Status),
+                    ["subjectVersion"] = evaluation.Result?.SubjectVersion, ["oldestClosedAt"] = evaluation.Result?.OldestClosedAt,
                     ["axes"] = new JsonArray((evaluation.Result?.Axes ?? []).Select(a => (JsonNode?)a).ToArray()),
                     ["problems"] = new JsonArray(evaluation.Problems.Select(p => (JsonNode?)new JsonObject { ["path"] = p.Path, ["code"] = p.Code }).ToArray())
                 });
@@ -161,6 +169,14 @@ public sealed class CheckpointPlanningReader : ICheckpointPlanningReader
             var report = new JsonObject
             {
                 ["schemaVersion"] = "1.0", ["kind"] = "checkpoint-planning-preview", ["evaluatedAt"] = at.ToString(),
+                ["authorityDigest"] = authorityDigest, ["requestedPlanId"] = planId,
+                ["requestedSubjectRef"] = subject.Ref, ["requestedVersion"] = subject.ResolvedFrom ?? subject.Version,
+                ["templateId"] = templateId,
+                ["selections"] = new JsonArray(selections.Select(s => (JsonNode?)new JsonObject
+                {
+                    ["sourceId"] = s.SourceId, ["lane"] = s.Lane, ["indexInstanceId"] = s.IndexInstanceId,
+                    ["indexGeneration"] = s.IndexGeneration, ["runHash"] = s.RunHash
+                }).ToArray()),
                 ["templateDigest"] = template.Digest, ["catalogueDigest"] = catalogue?.Digest,
                 ["policyDigest"] = RequirementEvidenceReader.PolicyDigest(policy), ["lanes"] = reports, ["sources"] = sources,
                 ["projectedDecision"] = projected, ["decisionRecorded"] = false, ["approvalToSpend"] = false,

@@ -65,6 +65,9 @@ public sealed class CheckpointPlanningTests : IDisposable
         Assert.Equal("adopted:" + run.SourceId, (string?)bundle.Checkpoint()["lanes"]![0]!["runs"]![0]!["origin"]);
         Assert.Equal("passed", (string?)bundle.Report()["lanes"]![0]!["status"]); Assert.False((bool)bundle.Report()["decisionRecorded"]!);
         Assert.False((bool)bundle.Report()["approvalToSpend"]!); Assert.Null(AefSchemas.Reader.Validate("checkpoint", bundle.Checkpoint()));
+        Assert.Equal("plan:generated", (string?)bundle.Report()["requestedPlanId"]);
+        Assert.Equal("2026-11-26T12:00:00Z", (string?)bundle.Report()["lanes"]![0]!["oldestClosedAt"]);
+        Assert.Equal("1", (string?)bundle.Report()["lanes"]![0]!["subjectVersion"]);
         foreach (var file in before) Assert.Equal(file.Value, File.ReadAllBytes(file.Key));
         Assert.DoesNotContain(_root, bundle.Report().ToJsonString()); Assert.False(Directory.Exists(Path.Combine(_root, "plans")));
     }

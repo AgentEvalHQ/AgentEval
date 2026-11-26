@@ -3,6 +3,7 @@
 // Licensed under the MIT License.
 
 using System.Text.Json.Nodes;
+using AgentEval.Indexing;
 using AgentEval.Results;
 using AgentEval.Results.Json;
 
@@ -11,6 +12,18 @@ namespace AgentEval.MissionControl.Core;
 /// <summary>Closed, bounded command configuration shared by native command copying and the actual public CLI.</summary>
 public static class CheckpointPlanningRequestJson
 {
+    /// <summary>Restores exact persisted command inputs, including refused/baseline selections and old index bindings. This does not create a current preview.</summary>
+    public static CheckpointPlanningRequest ReadSaved(CheckpointPlanningBundle bundle)
+    {
+        ArgumentNullException.ThrowIfNull(bundle); var report = bundle.Report();
+        return Read(AefJsonWriter.Document(new JsonObject
+        {
+            ["schemaVersion"] = "1.0", ["templateId"] = report["templateId"]?.DeepClone(),
+            ["subjectRef"] = report["requestedSubjectRef"]?.DeepClone(), ["requestedVersion"] = report["requestedVersion"]?.DeepClone(),
+            ["checkpointId"] = bundle.CheckpointId, ["planId"] = report["requestedPlanId"]?.DeepClone(),
+            ["at"] = report["evaluatedAt"]?.DeepClone(), ["evidence"] = report["selections"]?.DeepClone()
+        }, 1 << 20));
+    }
     /// <summary>Encodes explicit intent, with exact UTC time and source/index/hash bindings. This is not an approval capability.</summary>
     public static byte[] Write(CheckpointPlanningRequest request) => AefJsonWriter.Document(new JsonObject
     {

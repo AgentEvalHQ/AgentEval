@@ -155,8 +155,8 @@ public sealed class CheckpointPlanningService : ICheckpointPlanningService
     {
         var before = Resolve(request.Evidence, token);
         var bundle = _reader!.Preview(_templates[request.TemplateId], subject, request.CheckpointId, request.PlanId,
-            _catalogue, before.Select(s => new PlanningRunSelection(s.Wanted.SourceId, s.Wanted.Lane, s.Resolved.Directory, s.Resolved.RunHash)).ToArray(),
-            request.At, _policy, token);
+            _catalogue, before.Select(s => new PlanningRunSelection(s.Wanted.SourceId, s.Wanted.Lane, s.Resolved.Directory, s.Resolved.RunHash,
+                s.Wanted.Binding.IndexInstanceId, s.Wanted.Binding.IndexGeneration)).ToArray(), request.At, _policy, token, _authority, request.TemplateId);
         var after = Resolve(request.Evidence, token);
         if (!before.Select(s => s.Resolved).SequenceEqual(after.Select(s => s.Resolved))) throw new PlanningRefusal(QueryState.StaleCursor, "selection-changed");
         return bundle;
