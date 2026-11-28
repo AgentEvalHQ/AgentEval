@@ -13,11 +13,12 @@ public sealed class SuiteIdentity
 {
     internal SuiteIdentity(string runHash, string runId, string status, string scope, string? reference,
         string? version, string? contentDigest, SuiteDefinitionManifest? definition,
-        string? subjectRef, string? subjectKind, string? subjectVersion)
+        string? subjectRef, string? subjectKind, string? subjectVersion, AefTime? endedAt, string? gitBranch)
     {
         RunHash = runHash; RunId = runId; RunStatus = status; Scope = scope;
         SuiteRef = reference; SuiteVersion = version; ContentDigest = contentDigest; Definition = definition;
         SubjectRef = subjectRef; SubjectKind = subjectKind; SubjectVersion = subjectVersion;
+        EndedAt = endedAt; GitBranch = gitBranch;
     }
 
     /// <summary>Exact verified seal hash, without an algorithm prefix.</summary>
@@ -40,6 +41,10 @@ public sealed class SuiteIdentity
     public string? SubjectKind { get; }
     /// <summary>Exact declared subject version; null remains absent and never falls back to a suite version or latest.</summary>
     public string? SubjectVersion { get; }
+    /// <summary>Declared end time from the verified sealed header, absent when it was not recorded.</summary>
+    public AefTime? EndedAt { get; }
+    /// <summary>Git branch declared by CLI provenance in the sealed header, absent when unrecorded or invalid.</summary>
+    public string? GitBranch { get; }
     /// <summary>Verified immutable manifest, absent for legacy or unknown identity.</summary>
     public SuiteDefinitionManifest? Definition { get; }
 
@@ -116,9 +121,13 @@ public sealed class SuiteIdentityReader : ISuiteIdentityReader
             if (manifestBytes is not null) throw Bad("definition file has no matching definition metadata");
             if (scope is not ("dataset" or "observed-roster" or "legacy-roster")) scope = "unknown";
         }
+        var branch = AefNode.String(AefNode.At(header, "ext", "agenteval.cli", "gitBranch"));
+        if (string.IsNullOrWhiteSpace(branch) || branch.Length > 256 || branch != branch.Trim() || branch.Any(char.IsControl))
+            branch = null;
         return new(runHash, AefNode.String(header["runId"])!, AefNode.String(header["status"])!,
             scope, AefNode.String(suite?["ref"]), AefNode.String(suite?["version"]), AefNode.String(suite?["digest"]), definition,
-            AefNode.String(header["subject"]?["ref"]), AefNode.String(header["subject"]?["kind"]), AefNode.String(header["subject"]?["version"]));
+            AefNode.String(header["subject"]?["ref"]), AefNode.String(header["subject"]?["kind"]), AefNode.String(header["subject"]?["version"]),
+            AefNode.Time(header["endedAt"]), branch);
     }
 
     private static FormatException Bad(string actual) => new(
