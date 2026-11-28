@@ -7,13 +7,18 @@ using AgentEval.Comparison;
 using AgentEval.Output;
 using AgentEval.Results.Adapters.Comparison;
 using AgentEval.Results.Suites;
+using System.Text.Json.Serialization;
 
 namespace AgentEval.MissionControl.Core;
 
 /// <summary>Exact selected index revision and sealed pair; suitable for saving without a latest-run fallback.</summary>
 public sealed record ComparisonPairBinding(string IndexInstanceId, long IndexGeneration, string BaselineRunHash, string CandidateRunHash);
 /// <summary>Two explicit source IDs and policy. Expected binds a refresh/reopened pair to its prior revision and hashes.</summary>
-public sealed record ComparisonQueryRequest(string BaselineSourceId, string CandidateSourceId, bool Strict = false, ComparisonPairBinding? Expected = null);
+public sealed record ComparisonQueryRequest(string BaselineSourceId, string CandidateSourceId, bool Strict = false, ComparisonPairBinding? Expected = null)
+{
+    /// <summary>Includes operational observations for the trade-off view. The default preserves the existing report shape.</summary>
+    public bool IncludeTradeOff { get; init; }
+}
 /// <summary>Host-owned pair limits; each may tighten but cannot exceed the documented ceilings.</summary>
 public sealed class ComparisonQueryLimits
 {
@@ -56,6 +61,9 @@ public sealed record VerifiedComparisonCase(string ScenarioId, string Change, Co
     /// <summary>Conditional candidate-minus-baseline bounds, or typed reasons; whole-pair refusal withholds both differences.</summary>
     public ComparisonCaseUncertainty? Uncertainty { get; init; }
 }
+/// <summary>Descriptive operational observations matched to one report case. A null arm has no selected result for these measurements.</summary>
+public sealed record ComparisonTradeOffCase(string ScenarioId, AefComparisonOperations? Baseline, AefComparisonOperations? Candidate);
+
 /// <summary>A detached sealed-execution comparison; a report can be available while its comparison verdict refuses deltas.</summary>
 public sealed record VerifiedComparisonReport(ComparisonPairBinding Binding, ComparisonRunEvidence Baseline, ComparisonRunEvidence Candidate,
     ComparisonSuiteCompatibility SuiteCompatibility, bool Strict, ComparisonVerdict Verdict, IReadOnlyList<string> RefusalReasons,
@@ -63,6 +71,10 @@ public sealed record VerifiedComparisonReport(ComparisonPairBinding Binding, Com
     IReadOnlyList<string> NotMeasuredScenarios, IReadOnlyList<string> BaselineOnly, IReadOnlyList<string> CandidateOnly,
     IReadOnlyList<VerifiedComparisonCase> Cases)
 {
+    /// <summary>Requested operational observations. Omitted in the existing score-only report.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ComparisonTradeOffCase>? TradeOff { get; init; }
+
     /// <summary>Comparison uses sealed execution values; overlay-effective decisions and view time belong to evidence detail.</summary>
     public string Basis => "sealed-execution";
     /// <summary>Conditional exact sign tests over matched selected case rollups, never over raw repeated trial ordinals.</summary>
@@ -175,7 +187,11 @@ public sealed partial class ComparisonQueryService : IComparisonQueryService
                 compared.RefusalReasons, compared.Scenarios.Count, eligible ? compared.Recovered : null, eligible ? compared.Regressed : null,
                 compared.ScenariosWithoutAFloor.Count, compared.ScenariosWhereTheJudgeGradedItsOwnSubject.Count,
                 compared.NotMeasuredScenarios, compared.BaselineOnly, compared.CandidateOnly, cases)
-                { MatchedCaseInference = CaseInference(cases, eligible, cancellationToken) };
+            {
+                MatchedCaseInference = CaseInference(cases, eligible, cancellationToken),
+                TradeOff = request.IncludeTradeOff ? cases.Select(item => new ComparisonTradeOffCase(item.ScenarioId,
+                    a.Run.Operations.GetValueOrDefault(item.ScenarioId), b.Run.Operations.GetValueOrDefault(item.ScenarioId))).ToArray() : null,
+            };
             if (!QueryJsonBudget.Fits(report, _limits.MaxResponseBytes)) return new(QueryState.ResourceLimit, null, "comparison-response-limit");
             // Do not publish an old successful pair if either index selection changed during the reads.
             var finalLeft = _selection.Resolve(request.BaselineSourceId, cancellationToken);

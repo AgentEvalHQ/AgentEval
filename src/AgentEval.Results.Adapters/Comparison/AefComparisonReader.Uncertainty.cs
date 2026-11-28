@@ -19,10 +19,8 @@ public sealed record AefComparisonTrialPopulation(string Source, string? ScoreAg
 public sealed partial class AefComparisonReader
 {
     private static IReadOnlyDictionary<string, AefComparisonTrialPopulation> TrialPopulations(
-        IReadOnlyList<JsonObject> selected, AefRunDocuments documents)
+        IReadOnlyList<JsonObject> selected, ILookup<(string?, string?), JsonObject> trials, long? plannedTrials)
     {
-        var trials = documents.Results.Objects.Select(x => x.Value).Where(line => line["trial"] is not null)
-            .ToLookup(line => (AefNode.String(line["caseId"]), AefNode.String(line["path"])));
         var populations = new Dictionary<string, AefComparisonTrialPopulation>(StringComparer.Ordinal);
         foreach (var line in selected)
         {
@@ -51,8 +49,7 @@ public sealed partial class AefComparisonReader
                 reported = new(low, high, level, AefNode.String(interval["method"]),
                     scores?.Count == 1 && AefNode.String(scores[0]?["metric"]) == metric);
             }
-            populations.Add(id, new(source, AefNode.String(metadata?["trialScoreAggregation"]),
-                RecordedCount(documents.Run?["suite"]?["executionPolicy"]?["trialsPerCase"]), Array.AsReadOnly(rows), reported));
+            populations.Add(id, new(source, AefNode.String(metadata?["trialScoreAggregation"]), plannedTrials, Array.AsReadOnly(rows), reported));
         }
         return populations;
     }

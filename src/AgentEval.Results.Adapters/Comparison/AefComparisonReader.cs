@@ -26,6 +26,8 @@ public sealed record AefComparisonRun(
     public IReadOnlyDictionary<string, AefComparisonObservation> Observations { get; init; } = new Dictionary<string, AefComparisonObservation>();
     /// <summary>Directly linked repeat samples and producer-reported intervals, read from the same verified snapshot.</summary>
     public IReadOnlyDictionary<string, AefComparisonTrialPopulation> TrialPopulations { get; init; } = new Dictionary<string, AefComparisonTrialPopulation>();
+    /// <summary>Operational evidence for exactly the selected results. Benchmark summaries have no case operations.</summary>
+    public IReadOnlyDictionary<string, AefComparisonOperations> Operations { get; init; } = new Dictionary<string, AefComparisonOperations>();
 
     /// <summary>Compares recorded scenario facts and the numeric meaning of each selected metric.</summary>
     public RunComparison CompareTo(AefComparisonRun candidate, bool strict = false)
@@ -115,9 +117,13 @@ public sealed partial class AefComparisonReader : IAefComparisonReader
             metrics.Add(scenarios[i].Id, new(id, (string)metric["kind"]!, (string)metric["direction"]!,
                 AefNode.Number(scale?["min"]), AefNode.Number(scale?["max"]), AefNode.String(metric["unit"])));
         }
+        var trials = documents.Results.Objects.Select(entry => entry.Value).Where(line => line["trial"] is not null)
+            .ToLookup(line => (AefNode.String(line["caseId"]), AefNode.String(line["path"])));
+        var plannedTrials = RecordedCount(documents.Run?["suite"]?["executionPolicy"]?["trialsPerCase"]);
         return new(scenarios, run.Info.Integrity, run.Info.RunHash, run.Info.Status, run.Info.Imported, metrics)
         {
-            TrialPopulations = TrialPopulations(selectedLines, documents),
+            TrialPopulations = TrialPopulations(selectedLines, trials, plannedTrials),
+            Operations = OperationsFor(selectedLines, trials, plannedTrials),
             Asserted = run.Info.Asserted,
             AbortReason = run.Info.AbortReason,
             Observations = selectedLines.Select((line, i) => new KeyValuePair<string, AefComparisonObservation>(scenarios[i].Id,
