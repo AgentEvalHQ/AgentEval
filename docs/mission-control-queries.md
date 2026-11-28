@@ -376,3 +376,17 @@ presence/failure and checkpoint anchors. Complete reports preserve the shared
 service data, with only generation-to-string and enum-name transport changes.
 Both fields use the existing GraphQL read-access and HTTP resource limits;
 explanation has an operation cost of 500 and listing 100.
+
+## Run overview for in-process hosts
+
+`IRunOverviewQueryService.Read` accepts an indexed source ID and the exact
+`LineageBinding` obtained from a verified run selection. It returns recorded
+subject, suite and execution facts plus the producer’s summary measurements,
+uncertainty and per-role/model usage. Null metrics, counts and costs retain their
+absence. Importer-supplied header fields remain attributed. Duration uses both
+observed timestamps at AEF precision.
+
+The query checks the allowed source and binding before and after a bounded
+seal-verified read. It returns detached facts without captured content or
+filesystem paths. Existing lineage, result and trace queries continue to own
+effective review, trust, recorded decisions and exact navigation.
