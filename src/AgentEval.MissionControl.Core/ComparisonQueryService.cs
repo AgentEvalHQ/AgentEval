@@ -18,6 +18,8 @@ public sealed record ComparisonQueryRequest(string BaselineSourceId, string Cand
 {
     /// <summary>Includes operational observations for the trade-off view. The default preserves the existing report shape.</summary>
     public bool IncludeTradeOff { get; init; }
+    /// <summary>Explicitly requests case-level differences for the eligible subset of an incomparable pair.</summary>
+    public bool IncludeComparableSubset { get; init; }
 }
 /// <summary>Host-owned pair limits; each may tighten but cannot exceed the documented ceilings.</summary>
 public sealed class ComparisonQueryLimits
@@ -74,6 +76,10 @@ public sealed record VerifiedComparisonReport(ComparisonPairBinding Binding, Com
     /// <summary>Requested operational observations. Omitted in the existing score-only report.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ComparisonTradeOffCase>? TradeOff { get; init; }
+
+    /// <summary>Opt-in case-level projection. The whole-pair verdict, totals and case differences retain their original meaning.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ComparisonSubset? ComparableSubset { get; init; }
 
     /// <summary>Comparison uses sealed execution values; overlay-effective decisions and view time belong to evidence detail.</summary>
     public string Basis => "sealed-execution";
@@ -191,6 +197,8 @@ public sealed partial class ComparisonQueryService : IComparisonQueryService
                 MatchedCaseInference = CaseInference(cases, eligible, cancellationToken),
                 TradeOff = request.IncludeTradeOff ? cases.Select(item => new ComparisonTradeOffCase(item.ScenarioId,
                     a.Run.Operations.GetValueOrDefault(item.ScenarioId), b.Run.Operations.GetValueOrDefault(item.ScenarioId))).ToArray() : null,
+                ComparableSubset = request.IncludeComparableSubset
+                    ? ProjectSubset(compared, cases, matches, aUncertainty, bUncertainty, cancellationToken) : null,
             };
             if (!QueryJsonBudget.Fits(report, _limits.MaxResponseBytes)) return new(QueryState.ResourceLimit, null, "comparison-response-limit");
             // Do not publish an old successful pair if either index selection changed during the reads.
