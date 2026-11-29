@@ -53,6 +53,7 @@ public sealed partial class ComparisonQueryServiceTests
         Assert.Equal(end.ToString(), overview.EndedAt);
         Assert.Equal(1.000000001m, overview.DurationSeconds);
         Assert.Null(overview.TotalCostUsd);
+        Assert.Empty(overview.Judges);
         Assert.Equal(0, overview.Usage[0].CostUsd);
         Assert.Equal(0, overview.Usage[0].InputTokens);
         Assert.Null(overview.Usage[0].OutputTokens);
@@ -65,6 +66,45 @@ public sealed partial class ComparisonQueryServiceTests
         Assert.Equal(0, measure.StandardError);
         Assert.Equal(new AefRunOverviewInterval(21, 21, 0.95, "exact"), measure.Interval);
         Assert.DoesNotContain(_temporary, QueryReportJson.Encode(report).ToJsonString());
+    }
+
+    [Fact]
+    public void RunOverview_SealedJudgeDeclarations_PreservesOrderAndOptionalFacts()
+    {
+        var folder = Path.Combine(Root.Directory, "declared-judges");
+        var start = AefTime.Parse("2026-11-01T12:00:00Z");
+        var end = AefTime.Parse("2026-11-01T12:00:01Z");
+        var firstRubric = "sha256:" + new string('a', 64);
+        var secondRubric = "sha256:" + new string('b', 64);
+        var writer = AefRunWriter.Create(folder, new()
+        {
+            RunId = "declared-judges", Producer = new() { Name = "judge-declaration-test", Version = "1" },
+            Subject = new() { Ref = "workflow:judge-declarations", Kind = AefSubjectKind.Workflow, Version = "v1" },
+            StartedAt = start, ContentCapture = AefContentCapture.Off, Execution = new() { TargetMode = AefTargetMode.Mocked },
+            Judges =
+            [
+                new() { Model = "panel-model", Provider = "test-provider", Mode = AefJudgeMode.Panel, PanelSize = 2, RubricDigest = firstRubric },
+                new() { Model = "panel-model", Provider = "test-provider", Mode = AefJudgeMode.Panel, PanelSize = 2, RubricDigest = secondRubric },
+                new() { Model = "shadow-model", Mode = AefJudgeMode.Shadow },
+                new() { Model = "model-without-optional-facts" },
+            ],
+        });
+        writer.AddResult(new() { CaseId = "case", Path = "case", Evaluator = new("code:fixture"), State = AefState.Passed });
+        writer.Close(AefRunStatus.Completed, end);
+        AefSealer.Seal(folder);
+        var id = _index.Upsert(new AefIndexSourceReader(new SuiteIdentityReader()).Read(Root.RootId, "declared-judges", folder)).SourceId;
+        var binding = Lineage().Read(new(id, ViewAt)).Data!.Binding;
+        var overview = Assert.IsType<SelectedRunOverview>(Overview().Read(id, binding).Data).Overview;
+
+        Assert.Equal(binding.RunHash, overview.RunHash);
+        Assert.Equal(
+            [
+                new AefRunOverviewJudge("panel-model", "test-provider", "panel", 2, firstRubric),
+                new AefRunOverviewJudge("panel-model", "test-provider", "panel", 2, secondRubric),
+                new AefRunOverviewJudge("shadow-model", null, "shadow", null, null),
+                new AefRunOverviewJudge("model-without-optional-facts", null, null, null, null),
+            ],
+            overview.Judges);
     }
 
     [Fact]

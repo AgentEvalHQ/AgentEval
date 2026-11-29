@@ -23,11 +23,23 @@ public sealed record AefRunOverviewMeasure(string Lane, string Metric, string Pa
 public sealed record AefRunOverviewUsage(string Role, string? Model, long? InputTokens, long? OutputTokens,
     long? CachedInputTokens, long? CacheWriteInputTokens, long? ReasoningOutputTokens, double? CostUsd, string? CostSource);
 
+/// <summary>A producer's run-level judge declaration. Optional fields are absent unless the producer supplied them.</summary>
+/// <param name="Model">The declared provider model name.</param>
+/// <param name="Provider">The declared serving provider.</param>
+/// <param name="Mode">The declared judging mode, including unfamiliar values accepted by the reader schema.</param>
+/// <param name="PanelSize">The explicitly declared panel size.</param>
+/// <param name="RubricDigest">The declared digest of the grading rubric.</param>
+public sealed record AefRunOverviewJudge(string Model, string? Provider, string? Mode, int? PanelSize, string? RubricDigest);
+
 /// <summary>Content-free immutable run facts from the sealed header and summary. Trust and effective review remain separate queries.</summary>
 public sealed record AefRunOverview(string RunId, string RunHash, string Status, AefRunOverviewIdentity Identity,
     string? StartedAt, string? EndedAt, decimal? DurationSeconds, string? AbortReason, string? ImportedFrom,
     IReadOnlyList<string> AssertedFields, IReadOnlyList<AefRunOverviewMeasure> Measurements,
-    IReadOnlyList<AefRunOverviewUsage> Usage, double? TotalCostUsd, string? TotalCostSource);
+    IReadOnlyList<AefRunOverviewUsage> Usage, double? TotalCostUsd, string? TotalCostSource)
+{
+    /// <summary>The sealed run-level judge declarations in producer order.</summary>
+    public IReadOnlyList<AefRunOverviewJudge> Judges { get; init; } = [];
+}
 
 /// <summary>Reads recorded run facts from a finite, owned, seal-verified snapshot.</summary>
 public interface IAefRunOverviewReader
@@ -84,10 +96,16 @@ public sealed class AefRunOverviewReader : IAefRunOverviewReader
             Count(row["gen_ai.usage.input_tokens"]), Count(row["gen_ai.usage.output_tokens"]),
             Count(row["gen_ai.usage.cache_read.input_tokens"]), Count(row["gen_ai.usage.cache_write.input_tokens"]),
             Count(row["gen_ai.usage.reasoning.output_tokens"]), AefNode.Number(row["costUsd"]), ReadText(row, "costSource"))).ToArray();
+        var judges = AefNode.Objects(header["judges"]).Select(judge => new AefRunOverviewJudge(
+            ReadText(judge, "model")!, ReadText(judge, "provider"), ReadText(judge, "mode"),
+            (int?)Count(judge["panelSize"]), ReadText(judge, "rubricDigest"))).ToArray();
         cancellationToken.ThrowIfCancellationRequested();
         return new(run.Info.RunId, expectedRunHash, run.Info.Status, identity, start?.ToString(), end?.ToString(), elapsed,
             run.Info.AbortReason, ReadText(header, "imported", "from"), Array.AsReadOnly(asserted.ToArray()), measurements.AsReadOnly(),
-            Array.AsReadOnly(usage), AefNode.Number(AefNode.At(summary, "cost", "totalUsd")), ReadText(summary, "cost", "source"));
+            Array.AsReadOnly(usage), AefNode.Number(AefNode.At(summary, "cost", "totalUsd")), ReadText(summary, "cost", "source"))
+        {
+            Judges = Array.AsReadOnly(judges),
+        };
     }
 
     private static long? Count(JsonNode? node) => (long?)AefNode.Number(node);
