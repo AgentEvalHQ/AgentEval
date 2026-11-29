@@ -16,6 +16,9 @@ public interface IRunIntegrityQueryService
 {
     /// <summary>Reads the current seal subjects and signer verification under the configured policy.</summary>
     QueryResult<SelectedRunIntegrity> Read(string sourceId, LineageBinding expected, CancellationToken cancellationToken = default);
+
+    /// <summary>Reads the selected inventory row's indexed seal at the exact displayed index revision.</summary>
+    QueryResult<SelectedRunIntegrity> ReadIndexed(string sourceId, string indexInstanceId, long indexGeneration, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Resolves the configured source before and after checking a bounded copy against the selected seal.</summary>
@@ -39,18 +42,31 @@ public sealed class RunIntegrityQueryService : IRunIntegrityQueryService
     public QueryResult<SelectedRunIntegrity> Read(string sourceId, LineageBinding expected, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        return expected is not null && Hash(expected.RunHash)
+            ? ReadCore(sourceId, expected.IndexInstanceId, expected.IndexGeneration, expected.RunHash, cancellationToken)
+            : new(QueryState.InvalidRequest, null, "invalid-run-integrity-request");
+    }
+
+    /// <inheritdoc />
+    public QueryResult<SelectedRunIntegrity> ReadIndexed(string sourceId, string indexInstanceId, long indexGeneration, CancellationToken cancellationToken = default) =>
+        ReadCore(sourceId, indexInstanceId, indexGeneration, null, cancellationToken);
+
+    private QueryResult<SelectedRunIntegrity> ReadCore(string sourceId, string indexInstanceId, long indexGeneration, string? runHash, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         if (_selection is null) return new(QueryState.NotConfigured, null, "not-configured");
-        if (!Hash(sourceId) || expected is null || !Hash(expected.RunHash) || expected.IndexGeneration < 0 ||
-            string.IsNullOrWhiteSpace(expected.IndexInstanceId) || expected.IndexInstanceId.Length > 256)
+        if (!Hash(sourceId) || indexGeneration < 0 || string.IsNullOrWhiteSpace(indexInstanceId) || indexInstanceId.Length > 256)
             return new(QueryState.InvalidRequest, null, "invalid-run-integrity-request");
         try
         {
             var lookup = _selection.Resolve(sourceId, cancellationToken);
             if (lookup.Data is not { } source) return new(lookup.State, null, lookup.Code);
-            if (new LineageBinding(source.Selection.InstanceId, source.Selection.Generation, source.RunHash) != expected)
+            var binding = new LineageBinding(source.Selection.InstanceId, source.Selection.Generation, source.RunHash);
+            if (binding.IndexInstanceId != indexInstanceId || binding.IndexGeneration != indexGeneration ||
+                runHash is not null && binding.RunHash != runHash)
                 return new(QueryState.StaleCursor, null, "selection-changed");
 
-            var report = new SelectedRunIntegrity(sourceId, expected, _reader.Read(source.Directory, source.RunHash, _policy, cancellationToken));
+            var report = new SelectedRunIntegrity(sourceId, binding, _reader.Read(source.Directory, source.RunHash, _policy, cancellationToken));
             if (_selection.Resolve(sourceId, cancellationToken).Data != source)
                 return new(QueryState.StaleCursor, null, "selection-changed");
             if (!QueryJsonBudget.Fits(report, 2 << 20)) return new(QueryState.ResourceLimit, null, "run-integrity-response-limit");
