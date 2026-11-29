@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 AgentEval Contributors
+
+using AgentEval.Indexing;
+using AgentEval.Results.Adapters.Reading;
+using AgentEval.Results.Json;
+using AgentEval.Results.Requirements;
+using AgentEval.Results.Signatures;
+
+namespace AgentEval.MissionControl.Core;
+
+/// <summary>Exact source and authority for one verified run file inventory or preview.</summary>
+public sealed record RunFilesBinding(string SourceId, LineageBinding Run, string SnapshotDigest, string PolicyDigest);
+
+/// <summary>Detached inventory or file preview, with the selection it proves.</summary>
+public sealed record SelectedRunFiles<T>(RunFilesBinding Binding, T Data);
+
+/// <summary>Lists and previews verified seal subjects within configured roots.</summary>
+public interface IRunFilesQueryService
+{
+    /// <summary>Reads one page of exact paths from the bound seal.</summary>
+    QueryResult<SelectedRunFiles<AefRunFilePage>> ReadPage(RunFilesBinding binding, int offset, CancellationToken token = default);
+
+    /// <summary>Reads one exact relative seal subject under the current redaction rules.</summary>
+    QueryResult<SelectedRunFiles<AefRunFilePreview>> Preview(RunFilesBinding binding, string path, CancellationToken token = default);
+}
+
+/// <summary>Revalidates source and index identity around each owned run file read.</summary>
+public sealed class RunFilesQueryService : IRunFilesQueryService
+{
+    private readonly ConfiguredAefSelection? _selection;
+    private readonly AefRunFilesReader _reader = new();
+    private readonly TrustPolicy? _policy;
+    private readonly string? _policyDigest;
+
+    /// <summary>Creates an unconfigured capability.</summary>
+    public RunFilesQueryService() { }
+
+    /// <summary>Authorizes only the explicit index roots and selected trust policy.</summary>
+    public RunFilesQueryService(IEvidenceSourceLookup lookup, IEnumerable<EvidenceIndexRoot> roots, TrustPolicy? policy = null)
+    {
+        _selection = new(lookup, roots);
+        _policy = policy;
+        _policyDigest = RequirementEvidenceReader.PolicyDigest(policy);
+    }
+
+    /// <inheritdoc />
+    public QueryResult<SelectedRunFiles<AefRunFilePage>> ReadPage(RunFilesBinding binding, int offset, CancellationToken token = default) =>
+        Read(binding, offset >= 0, directory => _reader.ReadPage(directory, binding.Run.RunHash, binding.SnapshotDigest,
+            offset, _policy, token), token);
+
+    /// <inheritdoc />
+    public QueryResult<SelectedRunFiles<AefRunFilePreview>> Preview(RunFilesBinding binding, string path, CancellationToken token = default) =>
+        Read(binding, path is { Length: > 0 and <= 4096 } && !path.Any(char.IsControl),
+            directory => _reader.Preview(directory, binding.Run.RunHash, binding.SnapshotDigest, path, _policy, token), token);
+
+    private QueryResult<SelectedRunFiles<T>> Read<T>(RunFilesBinding binding, bool valid, Func<string, T?> read, CancellationToken token) where T : class
+    {
+        token.ThrowIfCancellationRequested();
+        if (_selection is null) return new(QueryState.NotConfigured, null, "not-configured");
+        if (!valid || binding?.Run is not { } run || !Hash(binding.SourceId) || !Hash(run.RunHash) ||
+            !Hash(binding.SnapshotDigest) || !Hash(binding.PolicyDigest) ||
+            string.IsNullOrWhiteSpace(run.IndexInstanceId) || run.IndexInstanceId.Length > 256 || run.IndexGeneration < 0)
+            return new(QueryState.InvalidRequest, null, "invalid-run-file-request");
+        if (binding.PolicyDigest != _policyDigest) return new(QueryState.StaleCursor, null, "authority-changed");
+
+        try
+        {
+            var lookup = _selection.Resolve(binding.SourceId, token);
+            if (lookup.Data is not { } source) return new(lookup.State, null, lookup.Code);
+            if (run != new LineageBinding(source.Selection.InstanceId, source.Selection.Generation, source.RunHash))
+                return new(QueryState.StaleCursor, null, "selection-changed");
+
+            var result = read(source.Directory);
+            if (_selection.Resolve(binding.SourceId, token).Data != source)
+                return new(QueryState.StaleCursor, null, "selection-changed");
+            if (result is null) return new(QueryState.NotFound, null, "file-not-sealed");
+            var report = new SelectedRunFiles<T>(binding, result);
+            if (!QueryJsonBudget.Fits(report, 1 << 20)) return new(QueryState.ResourceLimit, null, "run-file-response-limit");
+            token.ThrowIfCancellationRequested();
+            return new(QueryState.Available, report, null);
+        }
+        catch (AefRunFilesChangedException) { return new(QueryState.StaleCursor, null, "raw-snapshot-changed"); }
+        catch (AefLimitException) { return new(QueryState.ResourceLimit, null, "run-file-limit"); }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or FormatException or EvidenceIndexException or AefReadException)
+        { return new(QueryState.Unavailable, null, "run-file-unavailable"); }
+    }
+
+    private static bool Hash(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitLower);
+}
