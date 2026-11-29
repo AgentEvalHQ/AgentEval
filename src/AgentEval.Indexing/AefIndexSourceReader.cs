@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using AgentEval.Results.Ingestion;
 using AgentEval.Results.Integrity;
 using AgentEval.Results.Runs;
+using AgentEval.Results.Signatures;
 using AgentEval.Results.Suites;
 
 namespace AgentEval.Indexing;
@@ -19,19 +20,25 @@ public interface IAefIndexSourceReader
 }
 
 /// <summary>
-/// Uses a bounded private disk copy so verification and projection see the same bytes. Does not apply
-/// trust-policy overlays or infer an overall run verdict from individual result states.
+/// Uses a bounded private disk copy so verification and projection see the same bytes. Projects sealed
+/// scalar results, applying explicitly provided authority only to verification of withheld evidence.
 /// </summary>
 public sealed class AefIndexSourceReader : IAefIndexSourceReader
 {
     private readonly AefStagingOptions _limits;
     private readonly ISuiteIdentityReader _identity;
+    private readonly TrustPolicy? _policy;
 
     /// <summary>Creates a reader with existing AEF file/byte budgets and a verifying suite-identity reader.</summary>
     public AefIndexSourceReader(ISuiteIdentityReader identity, AefStagingOptions? limits = null)
+        : this(identity, limits, null) { }
+
+    /// <summary>Uses the supplied policy for authorized withholding. The identity reader should use the same policy.</summary>
+    public AefIndexSourceReader(ISuiteIdentityReader identity, AefStagingOptions? limits, TrustPolicy? policy)
     {
         _identity = identity ?? throw new ArgumentNullException(nameof(identity));
         _limits = limits ?? new(); _limits.Validate();
+        _policy = policy;
     }
 
     /// <inheritdoc />
@@ -41,9 +48,13 @@ public sealed class AefIndexSourceReader : IAefIndexSourceReader
         {
             using var snapshot = AefReadSnapshot.Capture(directory, _limits, cancellationToken);
             var folder = AefRunFolder.Open(snapshot.FullName);
-            var verification = AefRunVerifier.Verify(folder);
+            var verification = AefRunVerifier.Verify(folder, new() { Policy = _policy });
             cancellationToken.ThrowIfCancellationRequested();
-            if (verification.Outcome == AefOutcome.Invalid) throw new EvidenceIndexException("invalid-aef");
+            if (verification.Outcome == AefOutcome.Invalid)
+            {
+                var missingBlob = verification.Problems.Any(problem => problem.Code == "missing" && AefRunFolder.IsBlobPath(problem.Path, out _));
+                throw new EvidenceIndexException(missingBlob ? "missing-sealed-blob" : "invalid-aef");
+            }
             var documents = AefRunDocuments.Read(folder);
             if (!documents.AllRead || documents.Run is null || OverlayChain.Verify(folder, documents).Problems.Count != 0)
                 throw new EvidenceIndexException("invalid-aef");

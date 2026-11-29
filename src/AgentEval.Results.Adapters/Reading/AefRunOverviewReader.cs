@@ -3,6 +3,7 @@
 
 using System.Text.Json.Nodes;
 using AgentEval.Results.Runs;
+using AgentEval.Results.Signatures;
 
 namespace AgentEval.Results.Adapters.Reading;
 
@@ -38,10 +39,18 @@ public interface IAefRunOverviewReader
 /// <summary>Reuses the shared verified AEF document reader without copying result content into the detached report.</summary>
 public sealed class AefRunOverviewReader : IAefRunOverviewReader
 {
+    private readonly TrustPolicy? _policy;
+
+    /// <summary>Reads intact runs without an authority for withheld blobs.</summary>
+    public AefRunOverviewReader() : this(null) { }
+
+    /// <summary>Allows the supplied policy to verify withholding for the selected seal.</summary>
+    public AefRunOverviewReader(TrustPolicy? policy) => _policy = policy;
+
     /// <inheritdoc />
     public AefRunOverview Read(string directory, string expectedRunHash, CancellationToken cancellationToken = default)
     {
-        using var run = AefVerifiedRun.Open(directory, cancellationToken, 64L << 20);
+        using var run = AefVerifiedRun.Open(directory, cancellationToken, 64L << 20, _policy);
         if (run.Info.Integrity != "intact" || run.Info.RunHash != expectedRunHash)
             throw new InvalidDataException("Expected: the selected intact sealed run. Actual: integrity or seal mismatch. Suggestions: reverify the selected run. Because: run facts belong to one exact seal.");
         var header = run.Documents.Run!;

@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using AgentEval.Results.Integrity;
 using AgentEval.Results.Json;
 using AgentEval.Results.Runs;
+using AgentEval.Results.Signatures;
 
 namespace AgentEval.Results.Suites;
 
@@ -68,6 +69,14 @@ public interface ISuiteIdentityReader
 /// <summary>Reads bounded, sealed definition bytes and validates their binding to the run header.</summary>
 public sealed class SuiteIdentityReader : ISuiteIdentityReader
 {
+    private readonly TrustPolicy? _policy;
+
+    /// <summary>Reads evidence without an authority for withheld blobs.</summary>
+    public SuiteIdentityReader() : this(null) { }
+
+    /// <summary>Uses only the supplied policy to verify authorized withholding.</summary>
+    public SuiteIdentityReader(TrustPolicy? policy) => _policy = policy;
+
     /// <inheritdoc />
     public SuiteIdentity Read(string directory, string? expectedRunHash = null)
     {
@@ -75,7 +84,7 @@ public sealed class SuiteIdentityReader : ISuiteIdentityReader
         catch (AefReadException error) { throw Bad(error.Message); }
     }
 
-    private static SuiteIdentity ReadCore(string directory, string? expectedRunHash)
+    private SuiteIdentity ReadCore(string directory, string? expectedRunHash)
     {
         if (expectedRunHash is not null && (expectedRunHash.Length != 64 || expectedRunHash.Any(c => !char.IsAsciiHexDigitLower(c))))
             throw Bad("expected run hash is not lowercase SHA-256");
@@ -87,7 +96,7 @@ public sealed class SuiteIdentityReader : ISuiteIdentityReader
         var header = AefJsonReader.ParseDocument(folder.Read("run.json", AefLimits.MaxBytesOf("run.json")));
         const string path = "ext/" + SuiteDefinitionManifest.ExtensionFile;
         var manifestBytes = folder.Has(path) ? folder.Read(path, SuiteDefinitionReader.MaxBytes) : null;
-        var verification = AefRunVerifier.Verify(folder);
+        var verification = AefRunVerifier.Verify(folder, new() { Policy = _policy });
         if (verification.Outcome != AefOutcome.Intact || verification.RunHash is null)
             throw Bad("run is " + AefRunVerification.Name(verification.Outcome) + "; " +
                 string.Join(", ", verification.Problems.Select(p => $"{p.Path}: {p.Code}")));
