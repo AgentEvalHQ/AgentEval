@@ -15,6 +15,45 @@ namespace AgentEval.MissionControl.Core.Tests;
 public sealed partial class ComparisonQueryServiceTests
 {
     [Fact]
+    public void RunFilesBind_IntactAbortedRunWithoutResultsOrGates_PreviewsExactBytesUntilIndexChanges()
+    {
+        var fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "aborted-early");
+        var directory = Path.Combine(Root.Directory, "aborted-early");
+        foreach (var file in Directory.EnumerateFiles(fixture, "*", SearchOption.AllDirectories))
+        {
+            var destination = Path.Combine(directory, Path.GetRelativePath(fixture, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination);
+        }
+        var documents = AefRunDocuments.Read(AefRunFolder.Open(directory));
+        Assert.Equal("aborted", documents.Status);
+        Assert.Empty(documents.Results.Lines);
+        Assert.Empty(documents.Gates.Lines);
+        var source = new AefIndexSourceReader(new SuiteIdentityReader()).Read(Root.RootId, "aborted-early", directory);
+        Assert.Equal(IndexedVerification.Intact, source.Verification);
+        var sourceId = _index.Upsert(source).SourceId;
+        var indexed = new SqliteEvidenceSourceLookup(Options).Find(sourceId)!;
+        var expected = new LineageBinding(indexed.InstanceId, indexed.Generation, indexed.Run!.RunHash!);
+
+        var service = RunFiles();
+        var selected = service.Bind(sourceId, expected);
+        Assert.Equal(QueryState.Available, selected.State);
+        var binding = Assert.IsType<RunFilesBinding>(selected.Data);
+        Assert.Equal(expected, binding.Run);
+        Assert.Equal(sourceId, binding.SourceId);
+        var preview = service.Preview(binding, "run.json").Data!.Data;
+        var exact = File.ReadAllBytes(Path.Combine(fixture, "run.json"));
+        Assert.Equal(Encoding.UTF8.GetString(exact), preview.Text);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(exact)).ToLowerInvariant(), preview.Sha256);
+        Assert.Empty(service.ReadCompliance(binding).Data!.Data);
+
+        WriteRaw("advance-index", true, []);
+        Assert.Equal("selection-changed", service.Bind(sourceId, expected).Code);
+        Assert.Equal("selection-changed", service.Preview(binding, "run.json").Code);
+        Assert.Null(service.ReadCompliance(binding).Data);
+    }
+
+    [Fact]
     public void RunFiles_ExactSealedDocuments_PagesAllPathsAndRefusesUnlistedPaths()
     {
         var run = WriteRaw("raw-pages", true, Enumerable.Range(0, 56).Select(i => Encoding.UTF8.GetBytes($"synthetic text {i}")).ToArray());
@@ -55,6 +94,7 @@ public sealed partial class ComparisonQueryServiceTests
         var policy = new TrustPolicy([new TrustedKey(identity, signer.PublicKey, [TrustPolicy.Redact])]);
         var service = RunFiles(policy);
         var original = FileBinding(run.Id, policy);
+        Assert.Equal(original, service.Bind(original.SourceId, original.Run).Data);
         Assert.Equal("synthetic private text", service.Preview(original, path).Data!.Data.Text);
 
         var overlay = AefOverlayWriter.Open(run.Directory);
@@ -68,6 +108,7 @@ public sealed partial class ComparisonQueryServiceTests
         Assert.Null(stale.Data);
 
         var current = FileBinding(run.Id, policy);
+        Assert.Equal(current, service.Bind(current.SourceId, current.Run).Data);
         var preview = service.Preview(current, path).Data!.Data;
         Assert.Equal(new AefRunFile(path, AefRunFileState.Withheld, null), preview.File);
         Assert.Null(preview.Text);

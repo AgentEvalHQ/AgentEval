@@ -13,5 +13,7 @@
     <ProjectReference Include="../../src/AgentEval.MissionControl.Core/AgentEval.MissionControl.Core.csproj" />
     <Content Include="../../contracts/aef/1/conformance/valid/completed-eval/run/**/*"
              Link="Fixtures/completed-eval/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../contracts/aef/1/conformance/valid/aborted-early/run/**/*"
+             Link="Fixtures/aborted-early/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

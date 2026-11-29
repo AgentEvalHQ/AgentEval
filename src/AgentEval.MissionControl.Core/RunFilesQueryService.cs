@@ -18,6 +18,9 @@ public sealed record SelectedRunFiles<T>(RunFilesBinding Binding, T Data);
 /// <summary>Lists and previews verified seal subjects within configured roots.</summary>
 public interface IRunFilesQueryService
 {
+    /// <summary>Binds the exact indexed seal to its verified snapshot and policy without requiring a lineage graph.</summary>
+    QueryResult<RunFilesBinding> Bind(string sourceId, LineageBinding run, CancellationToken token = default);
+
     /// <summary>Reads one page of exact paths from the bound seal.</summary>
     QueryResult<SelectedRunFiles<AefRunFilePage>> ReadPage(RunFilesBinding binding, int offset, CancellationToken token = default);
 
@@ -53,6 +56,11 @@ public sealed class RunFilesQueryService : IRunFilesQueryService, IRunCompliance
     }
 
     /// <inheritdoc />
+    public QueryResult<RunFilesBinding> Bind(string sourceId, LineageBinding run, CancellationToken token = default) =>
+        ReadSelection(sourceId, run, directory => new RunFilesBinding(sourceId, run,
+            _reader.BindSnapshot(directory, run.RunHash, _policy, token), _policyDigest!), token);
+
+    /// <inheritdoc />
     public QueryResult<SelectedRunFiles<AefRunFilePage>> ReadPage(RunFilesBinding binding, int offset, CancellationToken token = default) =>
         Read(binding, offset >= 0, directory => _reader.ReadPage(directory, binding.Run.RunHash, binding.SnapshotDigest,
             offset, _policy, token), token);
@@ -70,33 +78,44 @@ public sealed class RunFilesQueryService : IRunFilesQueryService, IRunCompliance
     {
         token.ThrowIfCancellationRequested();
         if (_selection is null) return new(QueryState.NotConfigured, null, "not-configured");
-        if (!valid || binding?.Run is not { } run || !Hash(binding.SourceId) || !Hash(run.RunHash) ||
-            !Hash(binding.SnapshotDigest) || !Hash(binding.PolicyDigest) ||
-            string.IsNullOrWhiteSpace(run.IndexInstanceId) || run.IndexInstanceId.Length > 256 || run.IndexGeneration < 0)
+        if (!valid || binding is null || !ValidSelection(binding.SourceId, binding.Run) ||
+            !Hash(binding.SnapshotDigest) || !Hash(binding.PolicyDigest))
             return new(QueryState.InvalidRequest, null, "invalid-run-file-request");
         if (binding.PolicyDigest != _policyDigest) return new(QueryState.StaleCursor, null, "authority-changed");
+        return ReadSelection(binding.SourceId, binding.Run, directory => read(directory) is { } data
+            ? new SelectedRunFiles<T>(binding, data) : null, token);
+    }
+
+    private QueryResult<T> ReadSelection<T>(string sourceId, LineageBinding run, Func<string, T?> read,
+        CancellationToken token) where T : class
+    {
+        token.ThrowIfCancellationRequested();
+        if (_selection is null) return new(QueryState.NotConfigured, null, "not-configured");
+        if (!ValidSelection(sourceId, run)) return new(QueryState.InvalidRequest, null, "invalid-run-file-request");
 
         try
         {
-            var lookup = _selection.Resolve(binding.SourceId, token);
+            var lookup = _selection.Resolve(sourceId, token);
             if (lookup.Data is not { } source) return new(lookup.State, null, lookup.Code);
             if (run != new LineageBinding(source.Selection.InstanceId, source.Selection.Generation, source.RunHash))
                 return new(QueryState.StaleCursor, null, "selection-changed");
 
             var result = read(source.Directory);
-            if (_selection.Resolve(binding.SourceId, token).Data != source)
+            if (_selection.Resolve(sourceId, token).Data != source)
                 return new(QueryState.StaleCursor, null, "selection-changed");
             if (result is null) return new(QueryState.NotFound, null, "file-not-sealed");
-            var report = new SelectedRunFiles<T>(binding, result);
-            if (!QueryJsonBudget.Fits(report, 1 << 20)) return new(QueryState.ResourceLimit, null, "run-file-response-limit");
+            if (!QueryJsonBudget.Fits(result, 1 << 20)) return new(QueryState.ResourceLimit, null, "run-file-response-limit");
             token.ThrowIfCancellationRequested();
-            return new(QueryState.Available, report, null);
+            return new(QueryState.Available, result, null);
         }
         catch (AefRunFilesChangedException) { return new(QueryState.StaleCursor, null, "raw-snapshot-changed"); }
         catch (AefLimitException) { return new(QueryState.ResourceLimit, null, "run-file-limit"); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or FormatException or EvidenceIndexException or AefReadException)
         { return new(QueryState.Unavailable, null, "run-file-unavailable"); }
     }
+
+    private static bool ValidSelection(string? sourceId, LineageBinding? run) => Hash(sourceId) && run is not null &&
+        Hash(run.RunHash) && !string.IsNullOrWhiteSpace(run.IndexInstanceId) && run.IndexInstanceId.Length <= 256 && run.IndexGeneration >= 0;
 
     private static bool Hash(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitLower);
 }

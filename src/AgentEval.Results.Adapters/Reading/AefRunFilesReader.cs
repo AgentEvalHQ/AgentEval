@@ -48,6 +48,11 @@ public sealed class AefRunFilesReader
     /// <summary>Maximum preview bytes. Larger files return inventory facts only.</summary>
     public const int MaxPreviewBytes = 64 * 1024;
 
+    /// <summary>Verifies the exact seal and returns the digest of its current owned snapshot.</summary>
+    public string BindSnapshot(string directory, string runHash, TrustPolicy? policy = null,
+        CancellationToken cancellationToken = default) =>
+        ReadVerified(directory, runHash, null, policy, (_, _, _, _, digest) => digest, cancellationToken);
+
     /// <summary>Lists the exact verified seal, in ordinal path order.</summary>
     public AefRunFilePage ReadPage(string directory, string runHash, string snapshotDigest, int offset,
         TrustPolicy? policy = null, CancellationToken cancellationToken = default)
@@ -82,6 +87,14 @@ public sealed class AefRunFilesReader
     internal static T ReadSelected<T>(string directory, string runHash, string snapshotDigest, TrustPolicy? policy,
         Func<AefRunFolder, AefSealDocument, AefRunDocuments, HashSet<string>, T> read, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(snapshotDigest);
+        return ReadVerified(directory, runHash, snapshotDigest, policy, (folder, seal, documents, withheld, _) =>
+            read(folder, seal, documents, withheld), cancellationToken);
+    }
+
+    private static T ReadVerified<T>(string directory, string runHash, string? expectedSnapshot, TrustPolicy? policy,
+        Func<AefRunFolder, AefSealDocument, AefRunDocuments, HashSet<string>, string, T> read, CancellationToken cancellationToken)
+    {
         const long maxCaptureBytes = 64L << 20;
         try
         {
@@ -92,7 +105,8 @@ public sealed class AefRunFilesReader
             var verification = AefRunVerifier.Verify(folder, new() { Policy = policy });
             if (verification.Outcome != AefOutcome.Intact || seal.RunHash != runHash || verification.RunHash?.Value != runHash)
                 throw new InvalidDataException("The selected sealed run failed verification.");
-            if (AefRunFinalizer.SnapshotDigest(folder, cancellationToken) != snapshotDigest)
+            var digest = AefRunFinalizer.SnapshotDigest(folder, cancellationToken);
+            if (expectedSnapshot is not null && digest != expectedSnapshot)
                 throw new AefRunFilesChangedException();
 
             var documents = AefRunDocuments.Read(folder);
@@ -100,7 +114,7 @@ public sealed class AefRunFilesReader
             if (chain.Problems.Any(problem => problem.Path != "overlays/events.ndjson" || problem.Code != "uncovered"))
                 throw new InvalidDataException("The selected run's overlay chain failed verification.");
             var withheld = EffectiveView.AuthorizedRedactions(folder, chain, policy).ToHashSet(StringComparer.Ordinal);
-            var result = read(folder, seal, documents, withheld);
+            var result = read(folder, seal, documents, withheld, digest);
             cancellationToken.ThrowIfCancellationRequested();
             return result;
         }
