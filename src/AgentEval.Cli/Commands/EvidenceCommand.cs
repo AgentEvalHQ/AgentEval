@@ -197,7 +197,7 @@ internal static class EvidenceCommand
             if (request.ExpectedInstance is not null && (request.ExpectedInstance != selected.InstanceId || request.ExpectedGeneration != selected.Generation))
                 return Emit(new(QueryState.StaleCursor, "selection-changed", null));
             var lookup = new SqliteEvidenceSourceLookup(options);
-            ISuiteQueryService suites = roots.Length == 0 ? new SuiteQueryService() : new SuiteQueryService(lookup, new SuiteIdentityReader(), new SuiteCompatibilityEvaluator(), roots);
+            ISuiteQueryService suites = roots.Length == 0 ? new SuiteQueryService() : new SuiteQueryService(lookup, new SuiteIdentityReader(policy), new SuiteCompatibilityEvaluator(), roots);
             IResultDetailQueryService details = roots.Length == 0 ? new ResultDetailQueryService() : new ResultDetailQueryService(lookup, new AefResultDetailReader(), roots, policy);
             IComparisonQueryService comparisons = roots.Length == 0 ? new ComparisonQueryService() : new ComparisonQueryService(lookup,
                 new BoundedAefComparisonReader(new AefComparisonReader(), new SuiteIdentityReader()), new SuiteCompatibilityEvaluator(), roots);
