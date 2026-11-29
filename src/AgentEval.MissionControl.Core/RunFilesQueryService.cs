@@ -25,11 +25,19 @@ public interface IRunFilesQueryService
     QueryResult<SelectedRunFiles<AefRunFilePreview>> Preview(RunFilesBinding binding, string path, CancellationToken token = default);
 }
 
+/// <summary>Discovers declared compliance artifacts for one verified local run.</summary>
+public interface IRunComplianceQueryService
+{
+    /// <summary>Reads producer-recorded facts and typed unavailable declarations under the selected authority.</summary>
+    QueryResult<SelectedRunFiles<IReadOnlyList<AefRunComplianceArtifact>>> ReadCompliance(RunFilesBinding binding, CancellationToken token = default);
+}
+
 /// <summary>Revalidates source and index identity around each owned run file read.</summary>
-public sealed class RunFilesQueryService : IRunFilesQueryService
+public sealed class RunFilesQueryService : IRunFilesQueryService, IRunComplianceQueryService
 {
     private readonly ConfiguredAefSelection? _selection;
     private readonly AefRunFilesReader _reader = new();
+    private readonly AefComplianceArtifactReader _compliance = new(1 << 20);
     private readonly TrustPolicy? _policy;
     private readonly string? _policyDigest;
 
@@ -53,6 +61,10 @@ public sealed class RunFilesQueryService : IRunFilesQueryService
     public QueryResult<SelectedRunFiles<AefRunFilePreview>> Preview(RunFilesBinding binding, string path, CancellationToken token = default) =>
         Read(binding, path is { Length: > 0 and <= 4096 } && !path.Any(char.IsControl),
             directory => _reader.Preview(directory, binding.Run.RunHash, binding.SnapshotDigest, path, _policy, token), token);
+
+    /// <inheritdoc />
+    public QueryResult<SelectedRunFiles<IReadOnlyList<AefRunComplianceArtifact>>> ReadCompliance(RunFilesBinding binding, CancellationToken token = default) =>
+        Read(binding, true, directory => _compliance.ReadSelected(directory, binding.Run.RunHash, binding.SnapshotDigest, _policy, token), token);
 
     private QueryResult<SelectedRunFiles<T>> Read<T>(RunFilesBinding binding, bool valid, Func<string, T?> read, CancellationToken token) where T : class
     {

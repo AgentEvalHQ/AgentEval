@@ -53,9 +53,10 @@ public sealed class AefRunFilesReader
         TrustPolicy? policy = null, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(offset);
-        return Read(directory, runHash, snapshotDigest, policy, (folder, seal, withheld, capture) =>
+        return ReadSelected(directory, runHash, snapshotDigest, policy, (folder, seal, documents, withheld) =>
         {
             var names = seal.SubjectNames;
+            var capture = Captured(documents);
             var page = names.Order(StringComparer.Ordinal).Skip(offset).Take(PageSize)
                 .Select(path => Describe(folder, path, withheld, capture)).ToArray();
             return new AefRunFilePage(offset, names.Count, page);
@@ -65,11 +66,11 @@ public sealed class AefRunFilesReader
     /// <summary>Previews a seal subject by exact ordinal path. An absent subject returns null.</summary>
     public AefRunFilePreview? Preview(string directory, string runHash, string snapshotDigest, string path,
         TrustPolicy? policy = null, CancellationToken cancellationToken = default) =>
-        Read<AefRunFilePreview?>(directory, runHash, snapshotDigest, policy, (folder, seal, withheld, capture) =>
+        ReadSelected<AefRunFilePreview?>(directory, runHash, snapshotDigest, policy, (folder, seal, documents, withheld) =>
         {
             if (!seal.SubjectNames.Contains(path, StringComparer.Ordinal)) return null;
             cancellationToken.ThrowIfCancellationRequested();
-            var file = Describe(folder, path, withheld, capture);
+            var file = Describe(folder, path, withheld, Captured(documents));
             if (file.State != AefRunFileState.Included) return new(file, null, null);
 
             var bytes = folder.Read(path, MaxPreviewBytes);
@@ -78,8 +79,8 @@ public sealed class AefRunFilesReader
             return new(file with { State = state }, folder.Sha256(path), text);
         }, cancellationToken);
 
-    private static T Read<T>(string directory, string runHash, string snapshotDigest, TrustPolicy? policy,
-        Func<AefRunFolder, AefSealDocument, HashSet<string>, bool, T> read, CancellationToken cancellationToken)
+    internal static T ReadSelected<T>(string directory, string runHash, string snapshotDigest, TrustPolicy? policy,
+        Func<AefRunFolder, AefSealDocument, AefRunDocuments, HashSet<string>, T> read, CancellationToken cancellationToken)
     {
         const long maxCaptureBytes = 64L << 20;
         try
@@ -99,8 +100,7 @@ public sealed class AefRunFilesReader
             if (chain.Problems.Any(problem => problem.Path != "overlays/events.ndjson" || problem.Code != "uncovered"))
                 throw new InvalidDataException("The selected run's overlay chain failed verification.");
             var withheld = EffectiveView.AuthorizedRedactions(folder, chain, policy).ToHashSet(StringComparer.Ordinal);
-            var capture = AefNode.String(documents.Run?["contentCapture"]) == "on";
-            var result = read(folder, seal, withheld, capture);
+            var result = read(folder, seal, documents, withheld);
             cancellationToken.ThrowIfCancellationRequested();
             return result;
         }
@@ -109,6 +109,8 @@ public sealed class AefRunFilesReader
         catch (AefStagingException error) when (error.Code == "limit")
         { throw new AefLimitException(error.Message); }
     }
+
+    private static bool Captured(AefRunDocuments documents) => AefNode.String(documents.Run?["contentCapture"]) == "on";
 
     private static AefRunFile Describe(AefRunFolder folder, string path, HashSet<string> withheld, bool capture)
     {
