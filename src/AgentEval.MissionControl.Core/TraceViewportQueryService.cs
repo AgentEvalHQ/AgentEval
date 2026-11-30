@@ -158,7 +158,7 @@ public sealed class TraceViewportQueryService : ITraceViewportQueryService, ITra
         (request.Expected is not { } expected || !string.IsNullOrWhiteSpace(expected.IndexInstanceId) &&
             expected.IndexInstanceId.Length <= 256 && expected.IndexGeneration >= 0 && Hex(expected.RunHash, 64));
 
-    private sealed class Session(ConfiguredAefSelection resolver, ResolvedAefSelection source,
+    internal sealed class Session(ConfiguredAefSelection resolver, ResolvedAefSelection source,
         TraceViewportSelection selection, AefTraceViewportSnapshot snapshot) : ITraceViewportFoldSession
     {
         public TraceViewportSelection Selection => selection;

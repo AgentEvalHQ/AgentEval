@@ -39,7 +39,7 @@ public sealed partial class AefLineageReader : IAefLineageReader, IAefTraceTrial
     /// <inheritdoc />
     public VerifiedAefLineage Read(string directory, string expectedRunHash, AefTime at, AefLineageLimits limits,
         TrustPolicy? policy = null, CancellationToken cancellationToken = default) =>
-        ReadCore(directory, expectedRunHash, at, limits, policy, cancellationToken, null).Graph;
+        ReadCapture(directory, expectedRunHash, at, limits, policy, cancellationToken, capture => capture.Graph);
 
     /// <inheritdoc />
     public VerifiedAefTraceTrial? ReadTraceTrial(string directory, string expectedRunHash, string resultId, AefTime at,
@@ -49,12 +49,19 @@ public sealed partial class AefLineageReader : IAefLineageReader, IAefTraceTrial
         if (string.IsNullOrWhiteSpace(resultId) || resultId.Length > 1024 || resultId.Trim() != resultId ||
             resultId.Any(char.IsControl))
             throw new EvidenceIndexException("invalid-trace-viewport");
-        return ReadCore(directory, expectedRunHash, at, limits, policy, cancellationToken, resultId).Trial;
+        return ReadCapture<VerifiedAefTraceTrial?>(directory, expectedRunHash, at, limits, policy, cancellationToken, capture =>
+        {
+            var trace = capture.ProjectTrace(resultId, cancellationToken);
+            if (trace is null) return null;
+            var detail = capture.ProjectResult(resultId, cancellationToken);
+            return detail is null ? null : new(capture.Graph, detail, trace);
+        });
     }
 
-    private static (VerifiedAefLineage Graph, VerifiedAefTraceTrial? Trial) ReadCore(string directory,
+    // Projections must finish while the same owned capture is alive.
+    internal static T ReadCapture<T>(string directory,
         string expectedRunHash, AefTime at, AefLineageLimits limits, TrustPolicy? policy,
-        CancellationToken cancellationToken, string? trialId)
+        CancellationToken cancellationToken, Func<LineageCapture, T> project)
     {
         ArgumentNullException.ThrowIfNull(limits); limits.Validate(); cancellationToken.ThrowIfCancellationRequested();
         if (!at.IsValid || expectedRunHash is not { Length: 64 } || expectedRunHash.Any(c => !char.IsAsciiHexDigitLower(c)))
@@ -107,19 +114,30 @@ public sealed partial class AefLineageReader : IAefLineageReader, IAefTraceTrial
                 AefNode.Objects(documents.Metrics?["metrics"]).Select(m=>new AefLineageMetric(Id(m,"id"),Id(m,"kind"),Id(m,"direction"),
                     AefNode.Number(AefNode.At(m,"scale","min")),AefNode.Number(AefNode.At(m,"scale","max")),AefNode.String(m["unit"]))).ToArray(),
                 nodes,gateNodes,declarations,edges,decisions,view.UnsealedEvents,documents.Traces.Present?"recorded; decode not performed by this query":"not-recorded");
-            if (trialId is null || !documents.Traces.Present || folder.Size("traces.otlp.jsonl") <= WholeTraceLimits.MaxTraceBytes ||
-                !nodes.Any(node => node.ResultId == trialId && node.TraceLink is not null))
-                return (graph, null);
-
-            var trace = AefTraceViewportReader.ProjectSelection(folder, documents, null, trialId, expectedRunHash,
-                graph.SnapshotDigest, graph.PolicyDigest, cancellationToken);
-            if (trace.Trace.SpanCount <= WholeTraceLimits.MaxSpans) return (graph, null);
-            var detail = AefResultDetailReader.Project(folder, documents, chain, expectedRunHash, trialId, at,
-                policy, cancellationToken, (view, graph.SnapshotDigest, graph.PolicyDigest));
-            return (graph, detail is null ? null : new(graph, detail, trace));
+            return project(new(documents, verified, graph, chain, view, at, policy));
         }
         catch (AefStagingException error) { throw new EvidenceIndexException(error.Code == "limit" ? "lineage-limit" : "evidence-unavailable"); }
         catch (JsonException) { throw new EvidenceIndexException("lineage-limit"); }
+    }
+
+    internal sealed record LineageCapture(AefRunDocuments Documents, AefRunVerification Verification, VerifiedAefLineage Graph,
+        OverlayChain Chain, EffectiveView View, AefTime At, TrustPolicy? Policy)
+    {
+        internal VerifiedResultDetail? ProjectResult(string resultId, CancellationToken token) =>
+            AefResultDetailReader.Project(Documents.Folder, Documents, Chain, Graph.RunHash, resultId, At, Policy, token,
+                (View, Graph.SnapshotDigest, Graph.PolicyDigest));
+
+        internal AefTraceViewportSnapshot? ProjectTrace(string resultId, CancellationToken token)
+        {
+            var folder = Documents.Folder;
+            if (!Documents.Traces.Present || folder.Size("traces.otlp.jsonl") <= WholeTraceLimits.MaxTraceBytes ||
+                !Graph.Results.Any(node => node.ResultId == resultId && node.TraceLink is not null))
+                return null;
+
+            var trace = AefTraceViewportReader.ProjectSelection(folder, Documents, null, resultId, Graph.RunHash,
+                Graph.SnapshotDigest, Graph.PolicyDigest, token);
+            return trace.Trace.SpanCount > WholeTraceLimits.MaxSpans ? trace : null;
+        }
     }
     private static string Id(JsonObject value,string property) => AefNode.String(value[property]) is { Length: >0 } id ? id : throw Bad();
     private static long? Count(JsonNode? value)

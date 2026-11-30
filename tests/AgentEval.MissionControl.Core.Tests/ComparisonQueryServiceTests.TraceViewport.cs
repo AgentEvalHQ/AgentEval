@@ -70,6 +70,11 @@ public sealed partial class ComparisonQueryServiceTests
             new AefResultDetailReader(), [Root]).Result(run.Id, run.ResultId, ViewAt);
         Assert.Equal(QueryReportJson.Digest(independentDetail.Data!), QueryReportJson.Digest(trial.Detail));
         Assert.Equal(QueryReportJson.Digest(trace), QueryReportJson.Digest(trial.Session.Selection.Trace));
+        var initial = Assert.IsType<RecordedExplanation>(RecordedExplanations().Read(
+            new(run.Id, ViewAt, session.Selection.Binding)).Data);
+        var initialTrace = Assert.IsAssignableFrom<ITraceViewportFoldSession>(initial.PreparedTrace);
+        Assert.Equal(run.ResultId, initial.Reference.Id);
+        Assert.Equal(QueryReportJson.Digest(trace), QueryReportJson.Digest(initialTrace.Selection.Trace));
         Assert.Equal(QueryState.InvalidRequest, Viewports().PrepareTrial(request with { Expected = null }).State);
         Assert.Equal(QueryState.StaleCursor, Viewports().PrepareTrial(request with
         {

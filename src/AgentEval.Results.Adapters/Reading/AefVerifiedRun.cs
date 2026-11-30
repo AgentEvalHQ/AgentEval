@@ -26,9 +26,14 @@ internal sealed class AefVerifiedRun : IDisposable
         _snapshot = snapshot;
         Folder = documents.Folder;
         Documents = documents;
-        var header = Documents.Run!;
-        Info = new((string)header["runId"]!, (string)header["subject"]!["ref"]!,
-            AefRunVerification.Name(verification.Outcome), verification.RunHash?.Value, Documents.Status ?? "unknown",
+        Info = Describe(documents, verification);
+    }
+
+    internal static AefRunReadInfo Describe(AefRunDocuments documents, AefRunVerification verification)
+    {
+        var header = documents.Run!;
+        return new((string)header["runId"]!, (string)header["subject"]!["ref"]!,
+            AefRunVerification.Name(verification.Outcome), verification.RunHash?.Value, documents.Status ?? "unknown",
             header["imported"] is not null,
             (header["imported"]?["asserted"] as JsonArray)?.Select(x => x!.GetValue<string>()).ToArray() ?? [],
             (string?)header["abortReason"], (string)header["contentCapture"]!);

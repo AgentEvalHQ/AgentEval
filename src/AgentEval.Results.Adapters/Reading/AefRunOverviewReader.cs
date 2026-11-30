@@ -65,14 +65,20 @@ public sealed class AefRunOverviewReader : IAefRunOverviewReader
         using var run = AefVerifiedRun.Open(directory, cancellationToken, 64L << 20, _policy);
         if (run.Info.Integrity != "intact" || run.Info.RunHash != expectedRunHash)
             throw new InvalidDataException("Expected: the selected intact sealed run. Actual: integrity or seal mismatch. Suggestions: reverify the selected run. Because: run facts belong to one exact seal.");
-        var header = run.Documents.Run!;
-        var summary = run.Documents.Summary;
-        var asserted = run.Info.Asserted;
+        return Project(run.Documents, run.Info, expectedRunHash, cancellationToken);
+    }
+
+    internal static AefRunOverview Project(AefRunDocuments documents, AefRunReadInfo info,
+        string expectedRunHash, CancellationToken cancellationToken)
+    {
+        var header = documents.Run!;
+        var summary = documents.Summary;
+        var asserted = info.Asserted;
         var start = asserted.Contains("startedAt", StringComparer.Ordinal) ? null : AefNode.Time(header["startedAt"]);
         var end = asserted.Contains("endedAt", StringComparer.Ordinal) ? null : AefNode.Time(header["endedAt"]);
         var elapsed = start is { } started && end is { } ended
             ? ended.Seconds - started.Seconds + (ended.Nanoseconds - started.Nanoseconds) / 1_000_000_000m : (decimal?)null;
-        var identity = new AefRunOverviewIdentity(run.Info.SubjectRef, ReadText(header, "subject", "kind")!,
+        var identity = new AefRunOverviewIdentity(info.SubjectRef, ReadText(header, "subject", "kind")!,
             ReadText(header, "subject", "version"), ReadText(header, "subject", "environment"),
             ReadText(header, "suite", "ref"), ReadText(header, "suite", "version"), ReadText(header, "suite", "digest"),
             ReadText(header, "producer", "name")!, ReadText(header, "producer", "version")!,
@@ -100,8 +106,8 @@ public sealed class AefRunOverviewReader : IAefRunOverviewReader
             ReadText(judge, "model")!, ReadText(judge, "provider"), ReadText(judge, "mode"),
             (int?)Count(judge["panelSize"]), ReadText(judge, "rubricDigest"))).ToArray();
         cancellationToken.ThrowIfCancellationRequested();
-        return new(run.Info.RunId, expectedRunHash, run.Info.Status, identity, start?.ToString(), end?.ToString(), elapsed,
-            run.Info.AbortReason, ReadText(header, "imported", "from"), Array.AsReadOnly(asserted.ToArray()), measurements.AsReadOnly(),
+        return new(info.RunId, expectedRunHash, info.Status, identity, start?.ToString(), end?.ToString(), elapsed,
+            info.AbortReason, ReadText(header, "imported", "from"), Array.AsReadOnly(asserted.ToArray()), measurements.AsReadOnly(),
             Array.AsReadOnly(usage), AefNode.Number(AefNode.At(summary, "cost", "totalUsd")), ReadText(summary, "cost", "source"))
         {
             Judges = Array.AsReadOnly(judges),
