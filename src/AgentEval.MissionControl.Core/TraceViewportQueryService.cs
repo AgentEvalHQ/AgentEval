@@ -41,6 +41,13 @@ public interface ITraceViewportQueryService
     QueryResult<ITraceViewportSession> Open(TraceViewportRequest request, CancellationToken cancellationToken = default);
 }
 
+/// <summary>A verified trace session with bounded access to exact members of its displayed buckets.</summary>
+public interface ITraceViewportFoldSession : ITraceViewportSession
+{
+    /// <summary>Reads one page from a bucket under the same source and index freshness checks as viewport pages.</summary>
+    QueryResult<TraceViewportResult<AefTraceFoldPage>> ReadFold(AefTraceFoldRequest request, CancellationToken cancellationToken = default);
+}
+
 /// <summary>One verified graph, its exact selected result and a source-bound trace session.</summary>
 public sealed record PreparedTraceTrial(SelectedLineage Graph, SelectedResultDetail Detail, ITraceViewportSession Session);
 
@@ -152,12 +159,15 @@ public sealed class TraceViewportQueryService : ITraceViewportQueryService, ITra
             expected.IndexInstanceId.Length <= 256 && expected.IndexGeneration >= 0 && Hex(expected.RunHash, 64));
 
     private sealed class Session(ConfiguredAefSelection resolver, ResolvedAefSelection source,
-        TraceViewportSelection selection, AefTraceViewportSnapshot snapshot) : ITraceViewportSession
+        TraceViewportSelection selection, AefTraceViewportSnapshot snapshot) : ITraceViewportFoldSession
     {
         public TraceViewportSelection Selection => selection;
 
         public QueryResult<TraceViewportResult<AefTraceViewportPage>> ReadViewport(AefTraceViewportWindow window, CancellationToken cancellationToken) =>
             ReadCurrent(() => snapshot.ReadViewport(window, cancellationToken), cancellationToken);
+
+        public QueryResult<TraceViewportResult<AefTraceFoldPage>> ReadFold(AefTraceFoldRequest request, CancellationToken cancellationToken) =>
+            ReadCurrent(() => snapshot.ReadFold(request, cancellationToken), cancellationToken);
 
         public QueryResult<TraceViewportResult<AefTraceViewportSpan>> ReadSpan(string spanId, CancellationToken cancellationToken) =>
             Hex(spanId, 16) ? ReadCurrent(() => snapshot.ReadSpan(spanId), cancellationToken) : Invalid<AefTraceViewportSpan>(cancellationToken);

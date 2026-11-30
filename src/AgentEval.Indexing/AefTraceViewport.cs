@@ -31,6 +31,16 @@ public sealed record AefTraceViewportItem(int LaneId, int Pixel, int Count, stri
 public sealed record AefTraceViewportPage(AefTraceViewportWindow Window, int IntersectingSpans,
     ImmutableArray<AefTraceViewportItem> Items);
 
+/// <summary>One bucket in an exact viewport, with paging offsets in recorded lane order.</summary>
+public sealed record AefTraceFoldRequest(AefTraceViewportWindow Window, int LaneId, int Pixel, int Offset = 0, int PageSize = 50);
+
+/// <summary>Exact span identity and interval for a member of the requested bucket.</summary>
+public sealed record AefTraceFoldMember(AefTraceViewportSpanLabel Span, string StartNanos, string EndNanos);
+
+/// <summary>A bounded page of members of the same bucket used by the viewport.</summary>
+public sealed record AefTraceFoldPage(AefTraceFoldRequest Request, int Total,
+    ImmutableArray<AefTraceFoldMember> Members, int? NextOffset);
+
 /// <summary>Exact OTLP span from the verified snapshot. The original JSON preserves missing times, raw status and event ordering.</summary>
 public sealed record AefTraceViewportSpan(AefTraceSpanReference Reference, JsonElement RawSpan);
 
@@ -48,6 +58,8 @@ public sealed class AefTraceViewportSnapshot
 
     internal sealed record SpanRow(string Id, string Name, int Kind, int? StatusCode,
         ulong? Start, ulong? End, JsonElement Raw);
+
+    private readonly record struct ViewportBounds(ulong From, ulong To, ulong Range, int Pixels, ImmutableArray<int> Lanes);
 
     private readonly ImmutableArray<ImmutableArray<SpanRow>> _lanes;
     private readonly IReadOnlyDictionary<string, SpanRow> _spans;
@@ -69,30 +81,18 @@ public sealed class AefTraceViewportSnapshot
     public AefTraceViewportPage ReadViewport(AefTraceViewportWindow window, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (window is null || !TryNanos(window.StartNanos, out var from) || !TryNanos(window.EndNanos, out var to) ||
-            from > to || window.PixelWidth is < 1 or > MaxPixels)
-            throw new EvidenceIndexException("invalid-trace-viewport");
-        var selection = window.LaneIds.IsDefaultOrEmpty
-            ? Enumerable.Range(0, _lanes.Length).ToImmutableArray()
-            : window.LaneIds;
-        if (selection.Length > MaxLanes || window.PixelWidth * selection.Length > MaxBuckets)
-            throw new EvidenceIndexException("trace-viewport-limit");
-        if (selection.Distinct().Count() != selection.Length || selection.Any(id => id < 0 || id >= _lanes.Length))
-            throw new EvidenceIndexException("invalid-trace-viewport");
-
+        var bounds = GetBounds(window);
         var items = ImmutableArray.CreateBuilder<AefTraceViewportItem>();
         var visible = 0;
-        var range = Math.Max(1UL, to - from);
-        foreach (var id in selection)
+        foreach (var id in bounds.Lanes)
         {
             var buckets = new Bucket?[window.PixelWidth];
             foreach (var row in _lanes[id])
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (row.Start is not { } start || row.End is not { } end || start > to || end < from) continue;
-                var pixel = Math.Min(window.PixelWidth - 1,
-                    (int)(((UInt128)Math.Max(start, from) - from) * (uint)window.PixelWidth / range));
-                var wide = (UInt128)(Math.Min(end, to) - Math.Max(start, from)) * (uint)window.PixelWidth >= 3 * (UInt128)range;
+                if (!TryBucket(row, bounds, out var start, out var end, out var pixel)) continue;
+                var wide = (UInt128)(Math.Min(end, bounds.To) - Math.Max(start, bounds.From)) *
+                    (uint)bounds.Pixels >= 3 * (UInt128)bounds.Range;
                 var bucket = buckets[pixel] ??= new Bucket();
                 bucket.Add(row, start, end, wide);
                 visible++;
@@ -100,7 +100,58 @@ public sealed class AefTraceViewportSnapshot
             for (var pixel = 0; pixel < buckets.Length; pixel++)
                 if (buckets[pixel] is { } bucket) items.Add(bucket.ToItem(id, pixel));
         }
-        return new(window with { LaneIds = selection }, visible, items.ToImmutable());
+        return new(window with { LaneIds = bounds.Lanes }, visible, items.ToImmutable());
+    }
+
+    /// <summary>Lists at most 100 exact members of one bucket, in capture order. An empty bucket or exhausted offset returns null.</summary>
+    public AefTraceFoldPage? ReadFold(AefTraceFoldRequest request, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (request is null || request.Offset < 0 || request.PageSize is < 1 or > 100)
+            throw new EvidenceIndexException("invalid-trace-viewport");
+        var bounds = GetBounds(request.Window);
+        if (!bounds.Lanes.Contains(request.LaneId) || request.Pixel < 0 || request.Pixel >= bounds.Pixels)
+            throw new EvidenceIndexException("invalid-trace-viewport");
+
+        var members = ImmutableArray.CreateBuilder<AefTraceFoldMember>();
+        var total = 0;
+        foreach (var row in _lanes[request.LaneId])
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!TryBucket(row, bounds, out var start, out var end, out var pixel) || pixel != request.Pixel) continue;
+            if (total++ >= request.Offset && members.Count < request.PageSize)
+                members.Add(new(new(row.Id, row.Name, row.Kind, row.StatusCode), FormatNanos(start), FormatNanos(end)));
+        }
+        if (members.Count == 0) return null;
+        var next = request.Offset + members.Count;
+        return new(request with { Window = request.Window with { LaneIds = bounds.Lanes } }, total,
+            members.ToImmutable(), next < total ? next : null);
+    }
+
+    private ViewportBounds GetBounds(AefTraceViewportWindow window)
+    {
+        if (window is null || !TryNanos(window.StartNanos, out var from) || !TryNanos(window.EndNanos, out var to) ||
+            from > to || window.PixelWidth is < 1 or > MaxPixels)
+            throw new EvidenceIndexException("invalid-trace-viewport");
+        var lanes = window.LaneIds.IsDefaultOrEmpty
+            ? Enumerable.Range(0, _lanes.Length).ToImmutableArray()
+            : window.LaneIds;
+        if (lanes.Length > MaxLanes || window.PixelWidth * lanes.Length > MaxBuckets)
+            throw new EvidenceIndexException("trace-viewport-limit");
+        if (lanes.Distinct().Count() != lanes.Length || lanes.Any(id => id < 0 || id >= _lanes.Length))
+            throw new EvidenceIndexException("invalid-trace-viewport");
+        return new(from, to, Math.Max(1UL, to - from), window.PixelWidth, lanes);
+    }
+
+    private static bool TryBucket(SpanRow row, in ViewportBounds bounds, out ulong start, out ulong end, out int pixel)
+    {
+        start = row.Start.GetValueOrDefault();
+        end = row.End.GetValueOrDefault();
+        pixel = -1;
+        if (!row.Start.HasValue || !row.End.HasValue || start > bounds.To || end < bounds.From) return false;
+        pixel = Math.Min(bounds.Pixels - 1,
+            (int)(((UInt128)Math.Max(start, bounds.From) - bounds.From) * (uint)bounds.Pixels / bounds.Range));
+        return true;
     }
 
     /// <summary>Returns original span JSON from the prepared snapshot by exact ID.</summary>

@@ -84,6 +84,34 @@ public sealed partial class ComparisonQueryServiceTests
         Assert.Equal(count, page.Items.Sum(item => item.Count));
         Assert.InRange(page.Items.Length, 1, window.PixelWidth);
         Assert.Contains(page.Items, item => item.WorstStatus == 2 && item.Count > 1 && item.Span is null);
+
+        var fold = page.Items.Single(item => item.Pixel == 0 && item.WorstStatus == 2);
+        var foldSession = Assert.IsAssignableFrom<ITraceViewportFoldSession>(trial.Session);
+        var foldRequest = new AefTraceFoldRequest(page.Window, fold.LaneId, fold.Pixel, PageSize: 24);
+        var members = new List<AefTraceFoldMember>();
+        int? next = 0;
+        do
+        {
+            var answer = foldSession.ReadFold(foldRequest with { Offset = next.Value });
+            Assert.Equal(QueryState.Available, answer.State);
+            Assert.Equal(trial.Session.Selection.Binding, answer.Data!.Binding);
+            var group = answer.Data.Value;
+            Assert.Equal(fold.Count, group.Total);
+            Assert.InRange(group.Members.Length, 1, foldRequest.PageSize);
+            members.AddRange(group.Members);
+            next = group.NextOffset;
+        } while (next is not null);
+        Assert.Equal(fold.Count, members.Count);
+        Assert.Equal(Enumerable.Range(1, fold.Count).Select(id => id.ToString("x16", CultureInfo.InvariantCulture)),
+            members.Select(member => member.Span.SpanId));
+        var exactMember = Assert.Single(members, member => member.Span.SpanId == ChildSpan);
+        Assert.Equal((origin + 2000).ToString(CultureInfo.InvariantCulture), exactMember.StartNanos);
+        Assert.Equal(QueryState.Available, foldSession.ReadSpan(exactMember.Span.SpanId).State);
+        Assert.Equal(QueryState.NotFound, foldSession.ReadFold(foldRequest with { Offset = fold.Count }).State);
+        Assert.Equal(QueryState.InvalidRequest, foldSession.ReadFold(foldRequest with { Pixel = page.Window.PixelWidth }).State);
+        Assert.Equal(QueryState.InvalidRequest, foldSession.ReadFold(foldRequest with { LaneId = -1 }).State);
+        Assert.Equal(QueryState.InvalidRequest, foldSession.ReadFold(foldRequest with { PageSize = 101 }).State);
+
         var eventResult = session.ReadEvent(ChildSpan, 0);
         Assert.Equal(QueryState.Available, eventResult.State);
         Assert.Equal((origin + 2000).ToString(CultureInfo.InvariantCulture), eventResult.Data!.Value.TimeNanos);
@@ -120,6 +148,7 @@ public sealed partial class ComparisonQueryServiceTests
         Assert.Equal(QueryState.StaleCursor, session.ReadViewport(window).State);
         Assert.Equal(QueryState.StaleCursor, session.ReadEvent(ChildSpan, 0).State);
         Assert.Equal(QueryState.StaleCursor, trial.Session.ReadEvent(ChildSpan, 0).State);
+        Assert.Equal(QueryState.StaleCursor, foldSession.ReadFold(foldRequest).State);
         using (var file = File.Open(capture, FileMode.Open, FileAccess.Write, FileShare.None))
         {
             file.Position = offset;
