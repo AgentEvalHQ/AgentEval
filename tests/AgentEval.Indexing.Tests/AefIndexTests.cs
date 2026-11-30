@@ -79,6 +79,8 @@ public sealed class AefIndexTests : IDisposable
         Assert.Equal("missing-sealed-blob", Assert.Throws<EvidenceIndexException>(() => Reader().Read("root", "run", run)).Code);
         var untrusted = new AefIndexSourceReader(new SuiteIdentityReader(TrustPolicy.Empty), null, TrustPolicy.Empty);
         Assert.Equal("missing-sealed-blob", Assert.Throws<EvidenceIndexException>(() => untrusted.Read("root", "run", run)).Code);
+        var differentAuthority = new AefIndexSourceReader(new SuiteIdentityReader(), null, policy);
+        Assert.Equal("invalid-aef-identity", Assert.Throws<EvidenceIndexException>(() => differentAuthority.Read("root", "run", run)).Code);
         Assert.Throws<FormatException>(() => new SuiteIdentityReader().Read(run, hash));
         Assert.Equal(seal, File.ReadAllBytes(Path.Combine(run, SealVerifier.SealPath)));
     }

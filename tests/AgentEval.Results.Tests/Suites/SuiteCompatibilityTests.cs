@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using AgentEval.Results.Integrity;
+using AgentEval.Results.Runs;
 using AgentEval.Results.Suites;
 using AgentEval.Results.Tests.Writing;
 using AgentEval.Results.Writing;
@@ -76,6 +78,29 @@ public sealed class SuiteCompatibilityTests
         File.AppendAllText(run.Full("run.json"), " ");
         Assert.Equal(version, identity.SubjectVersion); // The detached verified declaration is immutable.
         Assert.Throws<FormatException>(() => new SuiteIdentityReader().Read(run.Dir, identity.RunHash));
+    }
+
+    [Fact]
+    public void ReadVerifiedSnapshot_ManifestChangesAfterVerification_RefusesReplacementBytes()
+    {
+        using var run = new WriterRun();
+        Write(run, Definition());
+        var folder = AefRunFolder.Open(run.Dir);
+        var verification = AefRunVerifier.Verify(folder, null, out var documents);
+        Assert.Equal(AefOutcome.Intact, verification.Outcome);
+        Assert.NotNull(documents);
+        var reader = new SuiteIdentityReader();
+        Assert.True(JsonNode.DeepEquals(reader.Read(run.Dir).ToJson(),
+            reader.ReadVerifiedSnapshot(documents, verification, null).ToJson()));
+
+        var path = run.Full("ext/" + SuiteDefinitionManifest.ExtensionFile);
+        var lastWrite = File.GetLastWriteTimeUtc(path);
+        var bytes = File.ReadAllBytes(path);
+        bytes[0] = (byte)' ';
+        File.WriteAllBytes(path, bytes);
+        File.SetLastWriteTimeUtc(path, lastWrite);
+        var error = Assert.Throws<FormatException>(() => reader.ReadVerifiedSnapshot(documents, verification, null));
+        Assert.Contains("sealed definition bytes changed after verification", error.Message);
     }
 
     [Fact]

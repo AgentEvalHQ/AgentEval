@@ -59,8 +59,10 @@ public sealed class AefIndexSourceReader : IAefIndexSourceReader
                 OverlayChain.Verify(folder, documents).Problems.Count != 0)
                 throw new EvidenceIndexException("invalid-aef");
             var digest = AefRunFinalizer.SnapshotDigest(folder, cancellationToken);
-            var identity = verification.Outcome == AefOutcome.Intact ? _identity.Read(snapshot.FullName, verification.RunHash!.Value.Value) : null;
             var run = documents.Run;
+            var identity = verification.Outcome != AefOutcome.Intact ? null
+                : _identity is SuiteIdentityReader reader ? reader.ReadVerifiedSnapshot(documents, verification, _policy)
+                : _identity.Read(snapshot.FullName, verification.RunHash!.Value.Value);
             var results = ImmutableArray.CreateBuilder<IndexedResult>();
             var metrics = ImmutableArray.CreateBuilder<IndexedMetric>();
             foreach (var line in documents.Results.Objects)
