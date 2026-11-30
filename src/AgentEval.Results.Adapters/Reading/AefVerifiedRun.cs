@@ -21,11 +21,11 @@ public sealed record AefRunReadInfo(string RunId, string SubjectRef, string Inte
 internal sealed class AefVerifiedRun : IDisposable
 {
     private readonly AefOwnedSnapshot _snapshot;
-    private AefVerifiedRun(AefOwnedSnapshot snapshot, AefRunFolder folder, AefRunVerification verification)
+    private AefVerifiedRun(AefOwnedSnapshot snapshot, AefRunDocuments documents, AefRunVerification verification)
     {
         _snapshot = snapshot;
-        Folder = folder;
-        Documents = AefRunDocuments.Read(folder);
+        Folder = documents.Folder;
+        Documents = documents;
         var header = Documents.Run!;
         Info = new((string)header["runId"]!, (string)header["subject"]!["ref"]!,
             AefRunVerification.Name(verification.Outcome), verification.RunHash?.Value, Documents.Status ?? "unknown",
@@ -48,13 +48,13 @@ internal sealed class AefVerifiedRun : IDisposable
         try
         {
             var folder = AefRunFolder.Open(snapshot.FullName);
-            var verification = AefRunVerifier.Verify(folder, new() { Policy = policy });
-            if (verification.Outcome == AefOutcome.Invalid)
+            var verification = AefRunVerifier.Verify(folder, new() { Policy = policy }, out var documents);
+            if (verification.Outcome == AefOutcome.Invalid || documents is null)
                 throw new InvalidDataException("Expected: valid AEF evidence. Actual: invalid AEF evidence: " +
                     string.Join(", ", verification.Problems.Select(p => $"{p.Path}: {p.Code}")) +
                     ". Suggestions: verify the original run. Because: invalid evidence cannot establish recorded results.");
             ct.ThrowIfCancellationRequested();
-            return new(snapshot, folder, verification);
+            return new(snapshot, documents, verification);
         }
         catch { snapshot.Dispose(); throw; }
     }
