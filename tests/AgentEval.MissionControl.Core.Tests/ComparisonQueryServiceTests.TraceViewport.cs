@@ -5,12 +5,15 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using AgentEval.Indexing;
+using AgentEval.Results;
+using AgentEval.Results.Signatures;
 
 namespace AgentEval.MissionControl.Core.Tests;
 
 public sealed partial class ComparisonQueryServiceTests
 {
-    private TraceViewportQueryService Viewports() => new(new SqliteEvidenceSourceLookup(Options), new AefTraceViewportReader(), [Root]);
+    private TraceViewportQueryService Viewports(IAefTraceTrialReader? reader = null) =>
+        new(new SqliteEvidenceSourceLookup(Options), new AefTraceViewportReader(), [Root], null, reader ?? new AefLineageReader());
 
     [Fact]
     public void TraceViewport_Sealed100000Spans_FoldsEveryTimedSpanAndReturnsExactEvent()
@@ -60,6 +63,18 @@ public sealed partial class ComparisonQueryServiceTests
         Assert.Equal(TraceId, trace.TraceId);
         Assert.Equal(ChildSpan, trace.SelectedSpanId);
         Assert.Equal(run.ResultId, trace.SelectedResultId);
+        var request = new TraceViewportRequest(run.Id, ViewAt, ResultId: run.ResultId, Expected: session.Selection.Binding);
+        var trial = Assert.IsType<PreparedTraceTrial>(Viewports().PrepareTrial(request).Data);
+        Assert.Equal(QueryReportJson.Digest(Lineage().Read(new(run.Id, ViewAt, session.Selection.Binding)).Data!), QueryReportJson.Digest(trial.Graph));
+        var independentDetail = new ResultDetailQueryService(new SqliteEvidenceSourceLookup(Options),
+            new AefResultDetailReader(), [Root]).Result(run.Id, run.ResultId, ViewAt);
+        Assert.Equal(QueryReportJson.Digest(independentDetail.Data!), QueryReportJson.Digest(trial.Detail));
+        Assert.Equal(QueryReportJson.Digest(trace), QueryReportJson.Digest(trial.Session.Selection.Trace));
+        Assert.Equal(QueryState.InvalidRequest, Viewports().PrepareTrial(request with { Expected = null }).State);
+        Assert.Equal(QueryState.StaleCursor, Viewports().PrepareTrial(request with
+        {
+            Expected = session.Selection.Binding with { IndexGeneration = session.Selection.Binding.IndexGeneration + 1 },
+        }).State);
         var window = new AefTraceViewportWindow(trace.StartNanos!, trace.EndNanos!, 1340, []);
         var outcome = session.ReadViewport(window);
         Assert.Equal(QueryState.Available, outcome.State);
@@ -83,20 +98,28 @@ public sealed partial class ComparisonQueryServiceTests
         // including exact detail for an earlier span. Restore the timestamp to rule out stamp-only checks.
         var capture = Path.Combine(run.Directory, "traces.otlp.jsonl");
         var lastWrite = File.GetLastWriteTimeUtc(capture);
-        long offset;
-        byte original;
-        using (var file = File.Open(capture, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        long offset = -1;
+        byte original = 0;
+        void ChangeCapture()
         {
-            Assert.True(file.Length > 2 * (1 << 20));
-            offset = file.Length - 24;
-            file.Position = offset;
-            original = (byte)file.ReadByte();
-            file.Position = offset;
-            file.WriteByte((byte)(original ^ 1));
+            using (var file = File.Open(capture, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.True(file.Length > 2 * (1 << 20));
+                offset = file.Length - 24;
+                file.Position = offset;
+                original = (byte)file.ReadByte();
+                file.Position = offset;
+                file.WriteByte((byte)(original ^ 1));
+            }
+            File.SetLastWriteTimeUtc(capture, lastWrite);
         }
-        File.SetLastWriteTimeUtc(capture, lastWrite);
+        var changedBeforePublication = Viewports(new TraceTrialReaderWithCallback(ChangeCapture)).PrepareTrial(request);
+        Assert.Equal(QueryState.StaleCursor, changedBeforePublication.State);
+        Assert.Null(changedBeforePublication.Data);
+        Assert.True(offset >= 0);
         Assert.Equal(QueryState.StaleCursor, session.ReadViewport(window).State);
         Assert.Equal(QueryState.StaleCursor, session.ReadEvent(ChildSpan, 0).State);
+        Assert.Equal(QueryState.StaleCursor, trial.Session.ReadEvent(ChildSpan, 0).State);
         using (var file = File.Open(capture, FileMode.Open, FileAccess.Write, FileShare.None))
         {
             file.Position = offset;
@@ -104,6 +127,17 @@ public sealed partial class ComparisonQueryServiceTests
         }
         File.SetLastWriteTimeUtc(capture, lastWrite);
         Assert.Equal(QueryState.Available, session.ReadEvent(ChildSpan, 0).State);
+    }
+
+    private sealed class TraceTrialReaderWithCallback(Action callback) : IAefTraceTrialReader
+    {
+        public VerifiedAefTraceTrial? ReadTraceTrial(string directory, string expectedRunHash, string resultId,
+            AefTime at, AefLineageLimits limits, TrustPolicy? policy, CancellationToken cancellationToken)
+        {
+            var trial = new AefLineageReader().ReadTraceTrial(directory, expectedRunHash, resultId, at, limits, policy, cancellationToken);
+            callback();
+            return trial;
+        }
     }
 
     [Fact]

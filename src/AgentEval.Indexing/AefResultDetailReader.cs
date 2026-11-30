@@ -80,45 +80,53 @@ public sealed class AefResultDetailReader : IAefResultDetailReader
             // A well-formed tail after the last sealed batch is visible as unsealed, never effective.
             if (chain.Problems.Any(p => p.Path != "overlays/events.ndjson" || p.Code != "uncovered"))
                 throw new EvidenceIndexException("invalid-overlay");
-            cancellationToken.ThrowIfCancellationRequested();
-            var result = documents.Results.Objects.Select(o => o.Value).SingleOrDefault(r => AefNode.String(r["resultId"]) == resultId);
-            if (result is null) return null;
-            var json = result.ToJsonString();
-            if (Encoding.UTF8.GetByteCount(json) > 2 << 20) throw new EvidenceIndexException("page-byte-limit");
-            var view = EffectiveView.ComputeHistorical(folder, documents, chain, at, policy);
-            var content = ReadContent(folder, documents, result, view, cancellationToken);
-            var reasoning = ReadReasoning(folder, documents, result, view, content.Remaining, cancellationToken);
-            var changed = view.Results.SingleOrDefault(r => r.ResultId == resultId);
-            var reviews = view.Reviews.Where(r => r.Target == "run" || r.Target == resultId).ToImmutableArray();
-            var events = reviews.Select(r => r.Event).Append(changed?.Event).OfType<string>().ToHashSet(StringComparer.Ordinal);
-            var assurance = view.Assurance.Where(a => events.Contains(a.Event)).ToImmutableArray();
-            var shown = view.Assurance.ToDictionary(a => a.Event, a => a.Shown, StringComparer.Ordinal);
-            var decisions = ImmutableArray.CreateBuilder<VerifiedDecisionEvent>();
-            foreach (var line in chain.VerifiedEvents)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var declaration = line.Event!;
-                var kind = AefNode.String(declaration["kind"]);
-                if (kind is not ("override" or "adjudicate" or "approve" or "reject")) continue;
-                var target = AefNode.String(declaration["target"]?["result"]);
-                if (target != resultId && !(target is null && (kind is "approve" or "reject"))) continue;
-                var id = AefNode.String(declaration["eventId"])!;
-                decisions.Add(new(line.Number, id, kind, target ?? "run", AefNode.String(declaration["at"])!,
-                    AefNode.String(declaration["by"]?["identity"])!, shown[id], AefNode.String(declaration["state"]),
-                    AefNode.String(declaration["reason"]), events.Contains(id)));
-            }
-            var state = AefNode.String(result["state"])!;
-            var digest = AefRunFinalizer.SnapshotDigest(folder, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            var detail = new VerifiedResultDetail(expectedRunHash, digest, RequirementEvidenceReader.PolicyDigest(policy), at.ToString(), resultId,
-                json, state, changed?.EffectiveState ?? state, changed?.Event, reviews, assurance, view.UnsealedEvents)
-                { Decisions = decisions.ToImmutable(), Content = content.Items, OmittedContentItems = content.Omitted, Reasoning = reasoning,
-                    ToolSequence = ToolSequenceProjection.Read(result, content.Items, cancellationToken) };
-            if (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(detail).Length > 2 << 20)
-                throw new EvidenceIndexException("page-byte-limit");
-            return detail;
+            return Project(folder, documents, chain, expectedRunHash, resultId, at, policy, cancellationToken);
         }
         catch (AefStagingException error) { throw new EvidenceIndexException("snapshot-" + error.Code); }
+    }
+
+    internal static VerifiedResultDetail? Project(AefRunFolder folder, AefRunDocuments documents, OverlayChain chain,
+        string expectedRunHash, string resultId, AefTime at, TrustPolicy? policy, CancellationToken cancellationToken,
+        (EffectiveView View, string SnapshotDigest, string PolicyDigest)? prepared = null)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = documents.Results.Objects.Select(o => o.Value).SingleOrDefault(r => AefNode.String(r["resultId"]) == resultId);
+        if (result is null) return null;
+        var json = result.ToJsonString();
+        if (Encoding.UTF8.GetByteCount(json) > 2 << 20) throw new EvidenceIndexException("page-byte-limit");
+        var view = prepared?.View ?? EffectiveView.ComputeHistorical(folder, documents, chain, at, policy);
+        var content = ReadContent(folder, documents, result, view, cancellationToken);
+        var reasoning = ReadReasoning(folder, documents, result, view, content.Remaining, cancellationToken);
+        var changed = view.Results.SingleOrDefault(r => r.ResultId == resultId);
+        var reviews = view.Reviews.Where(r => r.Target == "run" || r.Target == resultId).ToImmutableArray();
+        var events = reviews.Select(r => r.Event).Append(changed?.Event).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var assurance = view.Assurance.Where(a => events.Contains(a.Event)).ToImmutableArray();
+        var shown = view.Assurance.ToDictionary(a => a.Event, a => a.Shown, StringComparer.Ordinal);
+        var decisions = ImmutableArray.CreateBuilder<VerifiedDecisionEvent>();
+        foreach (var line in chain.VerifiedEvents)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var declaration = line.Event!;
+            var kind = AefNode.String(declaration["kind"]);
+            if (kind is not ("override" or "adjudicate" or "approve" or "reject")) continue;
+            var target = AefNode.String(declaration["target"]?["result"]);
+            if (target != resultId && !(target is null && (kind is "approve" or "reject"))) continue;
+            var id = AefNode.String(declaration["eventId"])!;
+            decisions.Add(new(line.Number, id, kind, target ?? "run", AefNode.String(declaration["at"])!,
+                AefNode.String(declaration["by"]?["identity"])!, shown[id], AefNode.String(declaration["state"]),
+                AefNode.String(declaration["reason"]), events.Contains(id)));
+        }
+        var state = AefNode.String(result["state"])!;
+        var digest = prepared?.SnapshotDigest ?? AefRunFinalizer.SnapshotDigest(folder, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        var detail = new VerifiedResultDetail(expectedRunHash, digest,
+            prepared?.PolicyDigest ?? RequirementEvidenceReader.PolicyDigest(policy), at.ToString(), resultId,
+            json, state, changed?.EffectiveState ?? state, changed?.Event, reviews, assurance, view.UnsealedEvents)
+            { Decisions = decisions.ToImmutable(), Content = content.Items, OmittedContentItems = content.Omitted, Reasoning = reasoning,
+                ToolSequence = ToolSequenceProjection.Read(result, content.Items, cancellationToken) };
+        if (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(detail).Length > 2 << 20)
+            throw new EvidenceIndexException("page-byte-limit");
+        return detail;
     }
 
     private static (ImmutableArray<VerifiedEvidenceContent> Items, int Omitted, int Remaining) ReadContent(

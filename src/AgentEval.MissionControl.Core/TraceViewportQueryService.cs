@@ -41,30 +41,46 @@ public interface ITraceViewportQueryService
     QueryResult<ITraceViewportSession> Open(TraceViewportRequest request, CancellationToken cancellationToken = default);
 }
 
+/// <summary>One verified graph, its exact selected result and a source-bound trace session.</summary>
+public sealed record PreparedTraceTrial(SelectedLineage Graph, SelectedResultDetail Detail, ITraceViewportSession Session);
+
+/// <summary>Prepares a linked oversized trial through the same configured evidence authority as a viewport.</summary>
+public interface ITraceTrialQueryService
+{
+    /// <summary>Prepares the exact trial and checks that its source and index remain current before publishing.</summary>
+    QueryResult<PreparedTraceTrial> PrepareTrial(TraceViewportRequest request, CancellationToken cancellationToken = default);
+}
+
 /// <summary>Uses existing configured index roots and the verified AEF path to provide a bounded recording viewport.</summary>
-public sealed class TraceViewportQueryService : ITraceViewportQueryService
+public sealed class TraceViewportQueryService : ITraceViewportQueryService, ITraceTrialQueryService
 {
     private const int MaxResponseBytes = 2 << 20;
     private readonly ConfiguredAefSelection _selection;
     private readonly IAefTraceViewportReader _reader;
+    private readonly IAefTraceTrialReader? _trials;
     private readonly TrustPolicy? _policy;
+    private readonly AefLineageLimits _lineageLimits = new();
 
     /// <summary>Reads only from explicitly configured roots and optionally verifies the caller's trust policy.</summary>
     public TraceViewportQueryService(IEvidenceSourceLookup lookup, IAefTraceViewportReader reader,
         IEnumerable<EvidenceIndexRoot> roots, TrustPolicy? policy = null)
+        : this(lookup, reader, roots, policy, null) { }
+
+    /// <summary>Composes the optional single-capture trial reader under the same root and view-time authority.</summary>
+    public TraceViewportQueryService(IEvidenceSourceLookup lookup, IAefTraceViewportReader reader,
+        IEnumerable<EvidenceIndexRoot> roots, TrustPolicy? policy, IAefTraceTrialReader? trials)
     {
         _selection = new(lookup, roots);
         _reader = reader ?? throw new ArgumentNullException(nameof(reader));
         _policy = policy;
+        _trials = trials;
     }
 
     /// <inheritdoc />
     public QueryResult<ITraceViewportSession> Open(TraceViewportRequest request, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (request is null || !request.At.IsValid || !Hex(request.SourceId, 64) ||
-            request.Expected is { } expected && (string.IsNullOrWhiteSpace(expected.IndexInstanceId) || expected.IndexInstanceId.Length > 256 ||
-                expected.IndexGeneration < 0 || !Hex(expected.RunHash, 64)))
+        if (!Valid(request))
             return new(QueryState.InvalidRequest, null, "invalid-trace-viewport");
 
         return Read<ITraceViewportSession>(() =>
@@ -83,6 +99,57 @@ public sealed class TraceViewportQueryService : ITraceViewportQueryService
             return session.IsCurrent(cancellationToken) ? new(QueryState.Available, session, null) : Stale<ITraceViewportSession>();
         });
     }
+
+    /// <inheritdoc />
+    public QueryResult<PreparedTraceTrial> PrepareTrial(TraceViewportRequest request, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!Valid(request) || request.ResultId is not { } resultId || request.TraceId is not null || request.Expected is null)
+            return new(QueryState.InvalidRequest, null, "invalid-trace-viewport");
+        if (_trials is null) return new(QueryState.NotConfigured, null, "not-configured");
+        return Read<PreparedTraceTrial>(() =>
+        {
+            var outcome = _selection.Resolve(request.SourceId, cancellationToken);
+            if (outcome.Data is not { } source) return new(outcome.State, null, outcome.Code);
+            var binding = new LineageBinding(source.Selection.InstanceId, source.Selection.Generation, source.RunHash);
+            if (request.Expected != binding) return Stale<PreparedTraceTrial>();
+            var read = _trials.ReadTraceTrial(source.Directory, source.RunHash, resultId, request.At,
+                _lineageLimits, _policy, cancellationToken);
+            if (read is null) return new(QueryState.NotFound, null, "trace-viewport-not-found");
+
+            var time = request.At.ToString();
+            var snapshot = read.Trace;
+            var trace = snapshot.Trace;
+            var graph = read.Graph;
+            var detail = read.Detail;
+            var result = graph.Results.SingleOrDefault(node => node.ResultId == resultId);
+            if (graph.Integrity != "intact" || !Matches(graph.RunHash, graph.At, graph.SnapshotDigest, graph.PolicyDigest) ||
+                !Matches(detail.RunHash, detail.At, detail.SnapshotDigest, detail.PolicyDigest) ||
+                graph.RunId != trace.RunId || trace.SelectedResultId != resultId || detail.ResultId != resultId ||
+                result?.TraceLink is null || result.SealedState != detail.SealedState || result.EffectiveState != detail.EffectiveState)
+                return new(QueryState.Unavailable, null, "trace-identity-mismatch");
+
+            var selectedGraph = new SelectedLineage(request.SourceId, binding, graph);
+            var selectedDetail = new SelectedResultDetail(request.SourceId, binding.IndexInstanceId, binding.IndexGeneration, detail);
+            var selection = new TraceViewportSelection(request.SourceId, binding, time, trace);
+            if (!QueryJsonBudget.Fits(selectedGraph, _lineageLimits.MaxResponseBytes) ||
+                !QueryJsonBudget.Fits(selectedDetail, MaxResponseBytes) || !QueryJsonBudget.Fits(selection, MaxResponseBytes))
+                return Limit<PreparedTraceTrial>();
+            var session = new Session(_selection, source, selection, snapshot);
+            return session.IsCurrent(cancellationToken)
+                ? new(QueryState.Available, new(selectedGraph, selectedDetail, session), null)
+                : Stale<PreparedTraceTrial>();
+
+            bool Matches(string hash, string at, string snapshotDigest, string policyDigest) =>
+                hash == binding.RunHash && trace.RunHash == binding.RunHash && at == time &&
+                snapshotDigest == trace.SnapshotDigest && policyDigest == trace.PolicyDigest;
+        });
+    }
+
+    private static bool Valid([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] TraceViewportRequest? request) =>
+        request is not null && request.At.IsValid && Hex(request.SourceId, 64) &&
+        (request.Expected is not { } expected || !string.IsNullOrWhiteSpace(expected.IndexInstanceId) &&
+            expected.IndexInstanceId.Length <= 256 && expected.IndexGeneration >= 0 && Hex(expected.RunHash, 64));
 
     private sealed class Session(ConfiguredAefSelection resolver, ResolvedAefSelection source,
         TraceViewportSelection selection, AefTraceViewportSnapshot snapshot) : ITraceViewportSession
@@ -138,7 +205,7 @@ public sealed class TraceViewportQueryService : ITraceViewportQueryService
             return error.Code switch
             {
                 "invalid-trace-viewport" => new(QueryState.InvalidRequest, null, error.Code),
-                "trace-viewport-limit" or "limit" => Limit<T>(),
+                "trace-viewport-limit" or "limit" or "lineage-limit" or "page-byte-limit" => Limit<T>(),
                 "trace-viewport-not-found" => new(QueryState.NotFound, null, error.Code),
                 _ => new(QueryState.Unavailable, null, "trace-unavailable"),
             };

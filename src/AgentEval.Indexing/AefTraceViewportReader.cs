@@ -57,6 +57,22 @@ public sealed class AefTraceViewportReader : IAefTraceViewportReader
             cancellationToken.ThrowIfCancellationRequested();
             if (verification.Outcome != AefOutcome.Intact || verification.RunHash?.Value != expectedRunHash || documents is null)
                 throw new EvidenceIndexException("invalid-trace-evidence");
+            return ProjectSelection(folder, documents, traceId, resultId, expectedRunHash,
+                AefRunFinalizer.SnapshotDigest(folder, cancellationToken), RequirementEvidenceReader.PolicyDigest(policy),
+                cancellationToken);
+        }
+        catch (JsonException)
+        {
+            throw new EvidenceIndexException("invalid-trace-evidence");
+        }
+    }
+
+    internal static AefTraceViewportSnapshot ProjectSelection(AefRunFolder folder, AefRunDocuments documents,
+        string? traceId, string? resultId, string expectedRunHash, string snapshotDigest, string policyDigest,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
             if (documents.Traces.Lines.Count > MaxMessages) throw Limit();
 
             string? linkedSpanId = null;
@@ -69,8 +85,7 @@ public sealed class AefTraceViewportReader : IAefTraceViewportReader
                 traceId = linkedTraceId;
                 linkedSpanId = AefNode.String(result["traceLink"]?["spanId"])?.ToLowerInvariant();
             }
-            return Project(documents, traceId!, resultId, linkedSpanId, expectedRunHash,
-                AefRunFinalizer.SnapshotDigest(folder, cancellationToken), RequirementEvidenceReader.PolicyDigest(policy),
+            return Project(documents, traceId!, resultId, linkedSpanId, expectedRunHash, snapshotDigest, policyDigest,
                 new AefTraceSourceStamp(folder, cancellationToken), cancellationToken);
         }
         catch (OtlpIngestionException error)
