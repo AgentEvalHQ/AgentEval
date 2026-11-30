@@ -106,9 +106,14 @@ public static class AefRunVerifier
 
     /// <summary>Verifies a run folder already listed.</summary>
     /// <exception cref="IOException">A file cannot be read.</exception>
-    public static AefRunVerification Verify(AefRunFolder folder, AefVerifyOptions? options = null)
+    public static AefRunVerification Verify(AefRunFolder folder, AefVerifyOptions? options = null) =>
+        Verify(folder, options, out _);
+
+    // A consumer of the same owned snapshot can project the documents already read for verification.
+    internal static AefRunVerification Verify(AefRunFolder folder, AefVerifyOptions? options, out AefRunDocuments? documents)
     {
         ArgumentNullException.ThrowIfNull(folder);
+        documents = null;
         options ??= new AefVerifyOptions();
         var signedByNone = options.Policy is null ? null : (IReadOnlyList<string>)[];
         var anchoredNot = options.Anchors is null ? (bool?)null : false;
@@ -119,7 +124,7 @@ public static class AefRunVerifier
         }
 
         var problems = new HashSet<AefProblem>(folder.PathProblems);
-        var documents = AefRunDocuments.Read(folder);
+        documents = AefRunDocuments.Read(folder);
         problems.UnionWith(documents.Problems);
 
         // [OVL-10]: which blobs authorized redactions withhold, from the verified batches of the chain.
