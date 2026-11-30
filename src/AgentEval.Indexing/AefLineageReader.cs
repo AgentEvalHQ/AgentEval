@@ -42,7 +42,7 @@ public sealed partial class AefLineageReader : IAefLineageReader
             if ((long)results.Length + gates.Length + evidence.Length > limits.MaxNodes) throw Limit();
             // Check the bounded structural graph before asking any downstream reader to walk it.
             var edges = Edges(results, gates, evidence, limits, cancellationToken);
-            var verified = AefRunVerifier.Verify(folder, new AefVerifyOptions { Policy = policy });
+            var verified = AefRunVerifier.Verify(folder, new AefVerifyOptions { Policy = policy }, out _, documents);
             if (verified.Outcome != AefOutcome.Intact || verified.RunHash?.Value != expectedRunHash) throw Bad();
             var chain = OverlayChain.Verify(folder, documents);
             if (chain.Problems.Any(p => p.Path != "overlays/events.ndjson" || p.Code != "uncovered"))

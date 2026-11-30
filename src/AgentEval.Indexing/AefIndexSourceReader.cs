@@ -48,15 +48,15 @@ public sealed class AefIndexSourceReader : IAefIndexSourceReader
         {
             using var snapshot = AefReadSnapshot.Capture(directory, _limits, cancellationToken);
             var folder = AefRunFolder.Open(snapshot.FullName);
-            var verification = AefRunVerifier.Verify(folder, new() { Policy = _policy });
+            var verification = AefRunVerifier.Verify(folder, new() { Policy = _policy }, out var documents);
             cancellationToken.ThrowIfCancellationRequested();
             if (verification.Outcome == AefOutcome.Invalid)
             {
                 var missingBlob = verification.Problems.Any(problem => problem.Code == "missing" && AefRunFolder.IsBlobPath(problem.Path, out _));
                 throw new EvidenceIndexException(missingBlob ? "missing-sealed-blob" : "invalid-aef");
             }
-            var documents = AefRunDocuments.Read(folder);
-            if (!documents.AllRead || documents.Run is null || OverlayChain.Verify(folder, documents).Problems.Count != 0)
+            if (documents is null || !documents.AllRead || documents.Run is null ||
+                OverlayChain.Verify(folder, documents).Problems.Count != 0)
                 throw new EvidenceIndexException("invalid-aef");
             var digest = AefRunFinalizer.SnapshotDigest(folder, cancellationToken);
             var identity = verification.Outcome == AefOutcome.Intact ? _identity.Read(snapshot.FullName, verification.RunHash!.Value.Value) : null;

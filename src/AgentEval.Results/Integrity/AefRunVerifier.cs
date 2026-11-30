@@ -110,7 +110,12 @@ public static class AefRunVerifier
         Verify(folder, options, out _);
 
     // A consumer of the same owned snapshot can project the documents already read for verification.
-    internal static AefRunVerification Verify(AefRunFolder folder, AefVerifyOptions? options, out AefRunDocuments? documents)
+    internal static AefRunVerification Verify(AefRunFolder folder, AefVerifyOptions? options, out AefRunDocuments? documents) =>
+        Verify(folder, options, out documents, null);
+
+    // Preloaded documents allow an existing structural budget to run first and must come from the same owned folder.
+    internal static AefRunVerification Verify(AefRunFolder folder, AefVerifyOptions? options, out AefRunDocuments? documents,
+        AefRunDocuments? preloaded)
     {
         ArgumentNullException.ThrowIfNull(folder);
         documents = null;
@@ -124,7 +129,9 @@ public static class AefRunVerifier
         }
 
         var problems = new HashSet<AefProblem>(folder.PathProblems);
-        documents = AefRunDocuments.Read(folder);
+        if (preloaded is not null && !ReferenceEquals(preloaded.Folder, folder))
+            throw new ArgumentException("Preloaded run documents must belong to the verified folder.", nameof(preloaded));
+        documents = preloaded ?? AefRunDocuments.Read(folder);
         problems.UnionWith(documents.Problems);
 
         // [OVL-10]: which blobs authorized redactions withhold, from the verified batches of the chain.

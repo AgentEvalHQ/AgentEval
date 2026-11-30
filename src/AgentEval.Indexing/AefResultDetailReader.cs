@@ -73,9 +73,8 @@ public sealed class AefResultDetailReader : IAefResultDetailReader
         {
             using var snapshot = AefReadSnapshot.Capture(directory, _limits, cancellationToken);
             var folder = AefRunFolder.Open(snapshot.FullName);
-            var documents = AefRunDocuments.Read(folder);
-            var verified = AefRunVerifier.Verify(folder, new AefVerifyOptions { Policy = policy });
-            if (verified.Outcome != AefOutcome.Intact || verified.RunHash?.Value != expectedRunHash)
+            var verified = AefRunVerifier.Verify(folder, new AefVerifyOptions { Policy = policy }, out var documents);
+            if (verified.Outcome != AefOutcome.Intact || verified.RunHash?.Value != expectedRunHash || documents is null)
                 throw new EvidenceIndexException("invalid-sealed-evidence");
             var chain = OverlayChain.Verify(folder, documents);
             // A well-formed tail after the last sealed batch is visible as unsealed, never effective.
