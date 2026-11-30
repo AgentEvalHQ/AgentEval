@@ -118,5 +118,21 @@ public sealed class OtlpTraceNormalizer : IOtlpTraceNormalizer
             : ordered.Any(s => s.Issue is not null) ? OtlpFieldState.Invalid : OtlpFieldState.Present;
         return new(state, state == OtlpFieldState.Present ? valid[0] : null, ordered);
     }
+
+    // The viewport needs only the lane. Decoding has already validated attribute structure,
+    // so avoid building a full normalized report when it would immediately be discarded.
+    internal static string? AgentName(OtlpSpan span)
+    {
+        string? consensus = null;
+        foreach (var attribute in span.Attributes)
+        {
+            if (!SpanMappings.TryGetValue(attribute.Key, out var mapping) || mapping.Target != "agent.name") continue;
+            if (attribute.Value is not OtlpValue.Text text || mapping.Issue(text) is not null ||
+                consensus is not null && consensus != text.Value) return null;
+            consensus = text.Value;
+        }
+        return consensus;
+    }
+
     private static OtlpIngestionException Limit() => new("limit", "normalization resource budget exceeded");
 }

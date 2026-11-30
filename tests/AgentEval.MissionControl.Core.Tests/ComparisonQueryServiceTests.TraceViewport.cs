@@ -78,6 +78,32 @@ public sealed partial class ComparisonQueryServiceTests
         Assert.Equal(QueryState.NotFound, session.ReadSpan("ffffffffffffffff").State);
         Assert.DoesNotContain("rawSpan", QueryReportJson.Encode(outcome.Data).ToJsonString());
         Assert.DoesNotContain(run.Directory, QueryReportJson.Encode(eventResult.Data).ToJsonString());
+
+        // A same-length change in the last chunk must invalidate the whole prepared source,
+        // including exact detail for an earlier span. Restore the timestamp to rule out stamp-only checks.
+        var capture = Path.Combine(run.Directory, "traces.otlp.jsonl");
+        var lastWrite = File.GetLastWriteTimeUtc(capture);
+        long offset;
+        byte original;
+        using (var file = File.Open(capture, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.True(file.Length > 2 * (1 << 20));
+            offset = file.Length - 24;
+            file.Position = offset;
+            original = (byte)file.ReadByte();
+            file.Position = offset;
+            file.WriteByte((byte)(original ^ 1));
+        }
+        File.SetLastWriteTimeUtc(capture, lastWrite);
+        Assert.Equal(QueryState.StaleCursor, session.ReadViewport(window).State);
+        Assert.Equal(QueryState.StaleCursor, session.ReadEvent(ChildSpan, 0).State);
+        using (var file = File.Open(capture, FileMode.Open, FileAccess.Write, FileShare.None))
+        {
+            file.Position = offset;
+            file.WriteByte(original);
+        }
+        File.SetLastWriteTimeUtc(capture, lastWrite);
+        Assert.Equal(QueryState.Available, session.ReadEvent(ChildSpan, 0).State);
     }
 
     [Fact]

@@ -5,7 +5,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
-using AgentEval.Results.Ingestion;
 using AgentEval.Results.Runs;
 
 namespace AgentEval.Indexing;
@@ -52,13 +51,15 @@ public sealed class AefTraceViewportSnapshot
 
     private readonly ImmutableArray<ImmutableArray<SpanRow>> _lanes;
     private readonly IReadOnlyDictionary<string, SpanRow> _spans;
+    private readonly AefTraceSourceStamp _source;
 
     internal AefTraceViewportSnapshot(AefTraceViewportTrace trace, ImmutableArray<ImmutableArray<SpanRow>> lanes,
-        IReadOnlyDictionary<string, SpanRow> spans)
+        IReadOnlyDictionary<string, SpanRow> spans, AefTraceSourceStamp source)
     {
         Trace = trace;
         _lanes = lanes;
         _spans = spans;
+        _source = source;
     }
 
     /// <summary>Detached metadata giving the exact verified source and all lanes.</summary>
@@ -127,22 +128,8 @@ public sealed class AefTraceViewportSnapshot
     }
 
     /// <summary>Confirms source bytes, including the seal and overlays, still match the prepared snapshot within the same budgets.</summary>
-    public bool MatchesSource(string directory, CancellationToken cancellationToken = default)
-    {
-        var folder = AefRunFolder.Open(directory);
-        if (folder.PathProblems.Count != 0 || folder.OverlayIrregular.Count != 0 || folder.OverlaysOverLimit ||
-            folder.Files.Count > MaxSnapshotFiles)
-            return false;
-        long bytes = 0;
-        foreach (var path in folder.Files)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var size = folder.Size(path);
-            if (size > MaxSnapshotBytes - bytes) return false;
-            bytes += size;
-        }
-        return AefRunFinalizer.SnapshotDigest(folder, cancellationToken) == Trace.SnapshotDigest;
-    }
+    public bool MatchesSource(string directory, CancellationToken cancellationToken = default) =>
+        _source.Matches(AefRunFolder.Open(directory), cancellationToken);
 
     internal static string FormatNanos(ulong value) => value.ToString(CultureInfo.InvariantCulture);
     private static bool TryNanos(string? value, out ulong number) =>

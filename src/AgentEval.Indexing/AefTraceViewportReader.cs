@@ -70,7 +70,8 @@ public sealed class AefTraceViewportReader : IAefTraceViewportReader
                 linkedSpanId = AefNode.String(result["traceLink"]?["spanId"])?.ToLowerInvariant();
             }
             return Project(documents, traceId!, resultId, linkedSpanId, expectedRunHash,
-                AefRunFinalizer.SnapshotDigest(folder, cancellationToken), RequirementEvidenceReader.PolicyDigest(policy), cancellationToken);
+                AefRunFinalizer.SnapshotDigest(folder, cancellationToken), RequirementEvidenceReader.PolicyDigest(policy),
+                new AefTraceSourceStamp(folder, cancellationToken), cancellationToken);
         }
         catch (OtlpIngestionException error)
         {
@@ -83,10 +84,10 @@ public sealed class AefTraceViewportReader : IAefTraceViewportReader
     }
 
     private static AefTraceViewportSnapshot Project(AefRunDocuments documents, string traceId, string? resultId,
-        string? linkedSpanId, string runHash, string snapshotDigest, string policyDigest, CancellationToken cancellationToken)
+        string? linkedSpanId, string runHash, string snapshotDigest, string policyDigest, AefTraceSourceStamp source,
+        CancellationToken cancellationToken)
     {
         var decoder = new OtlpJsonTraceDecoder(MessageLimits);
-        var normalizer = new OtlpTraceNormalizer(MessageLimits);
         var spans = new Dictionary<string, SpanRow>(StringComparer.Ordinal);
         var laneNames = new List<string?>();
         var laneIds = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -100,47 +101,27 @@ public sealed class AefTraceViewportReader : IAefTraceViewportReader
         {
             cancellationToken.ThrowIfCancellationRequested();
             var message = JsonSerializer.SerializeToUtf8Bytes(value);
-            var batch = decoder.Decode(message, cancellationToken);
-            var normalized = normalizer.Normalize(batch, cancellationToken);
-            if (normalized.Length > MaxScannedSpans - scanned) throw Limit();
-            scanned += normalized.Length;
-            if (!normalized.Any(row => batch.Resources[row.ResourceIndex].Scopes[row.ScopeIndex].Spans[row.SpanIndex].TraceId == traceId))
-                continue;
+            var batch = decoder.DecodeWithOriginal(message, out var original, cancellationToken);
             // Each raw span is a child of one shared document for this message. Cloning individual
             // spans would duplicate the backing data and add one document per row.
-            using var rawMessage = JsonDocument.Parse(message);
-            var raw = Children(rawMessage.RootElement.Clone(), "resourceSpans")
+            var raw = Children(original, "resourceSpans")
                 .Select(resource => Children(resource, "scopeSpans")
                     .Select(scope => Children(scope, "spans").ToArray()).ToArray()).ToArray();
-            foreach (var item in normalized)
+            for (var resource = 0; resource < batch.Resources.Length; resource++)
             {
-                var span = batch.Resources[item.ResourceIndex].Scopes[item.ScopeIndex].Spans[item.SpanIndex];
-                if (span.TraceId != traceId) continue;
-                cancellationToken.ThrowIfCancellationRequested();
-                var spanJson = raw[item.ResourceIndex][item.ScopeIndex][item.SpanIndex];
-                var timed = HasTime(spanJson, "startTimeUnixNano") && HasTime(spanJson, "endTimeUnixNano") &&
-                    span.StartTimeUnixNano <= span.EndTimeUnixNano;
-                var row = new SpanRow(span.SpanId, span.Name, span.Kind, span.Status?.Code,
-                    timed ? span.StartTimeUnixNano : null, timed ? span.EndTimeUnixNano : null, spanJson);
-                if (!spans.TryAdd(row.Id, row)) throw new EvidenceIndexException("invalid-trace-evidence");
-                if (timed)
+                var scopes = batch.Resources[resource].Scopes;
+                for (var scope = 0; scope < scopes.Length; scope++)
                 {
-                    earliest = Math.Min(earliest ?? ulong.MaxValue, span.StartTimeUnixNano);
-                    latest = Math.Max(latest ?? 0, span.EndTimeUnixNano);
+                    var decoded = scopes[scope].Spans;
+                    if (decoded.Length > MaxScannedSpans - scanned) throw Limit();
+                    scanned += decoded.Length;
+                    for (var index = 0; index < decoded.Length; index++)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var span = decoded[index];
+                        if (span.TraceId == traceId) Add(span, raw[resource][scope][index]);
+                    }
                 }
-                else untimed++;
-
-                var agent = (item.Field("agent.name").Value as OtlpValue.Text)?.Value;
-                var key = agent ?? "";
-                if (!laneIds.TryGetValue(key, out var lane))
-                {
-                    if (laneRows.Count >= MaxRecordedLanes) throw Limit();
-                    lane = laneRows.Count;
-                    laneIds.Add(key, lane);
-                    laneNames.Add(key.Length == 0 ? null : agent);
-                    laneRows.Add(ImmutableArray.CreateBuilder<SpanRow>());
-                }
-                laneRows[lane].Add(row);
             }
         }
         if (spans.Count == 0 || linkedSpanId is not null && !spans.ContainsKey(linkedSpanId)) throw Missing();
@@ -149,7 +130,34 @@ public sealed class AefTraceViewportReader : IAefTraceViewportReader
         var trace = new AefTraceViewportTrace(documents.RunId!, runHash, snapshotDigest, policyDigest, traceId, resultId,
             linkedSpanId, earliest is { } start ? FormatNanos(start) : null, latest is { } end ? FormatNanos(end) : null,
             spans.Count, untimed, lanes);
-        return new(trace, laneRows.Select(rows => rows.ToImmutable()).ToImmutableArray(), spans);
+        return new(trace, laneRows.Select(rows => rows.ToImmutable()).ToImmutableArray(), spans, source);
+
+        void Add(OtlpSpan span, JsonElement rawSpan)
+        {
+            var timed = HasTime(rawSpan, "startTimeUnixNano") && HasTime(rawSpan, "endTimeUnixNano") &&
+                span.StartTimeUnixNano <= span.EndTimeUnixNano;
+            var row = new SpanRow(span.SpanId, span.Name, span.Kind, span.Status?.Code,
+                timed ? span.StartTimeUnixNano : null, timed ? span.EndTimeUnixNano : null, rawSpan);
+            if (!spans.TryAdd(row.Id, row)) throw new EvidenceIndexException("invalid-trace-evidence");
+            if (timed)
+            {
+                earliest = Math.Min(earliest ?? ulong.MaxValue, span.StartTimeUnixNano);
+                latest = Math.Max(latest ?? 0, span.EndTimeUnixNano);
+            }
+            else untimed++;
+
+            var agent = OtlpTraceNormalizer.AgentName(span);
+            var key = agent ?? "";
+            if (!laneIds.TryGetValue(key, out var lane))
+            {
+                if (laneRows.Count >= MaxRecordedLanes) throw Limit();
+                lane = laneRows.Count;
+                laneIds.Add(key, lane);
+                laneNames.Add(key.Length == 0 ? null : agent);
+                laneRows.Add(ImmutableArray.CreateBuilder<SpanRow>());
+            }
+            laneRows[lane].Add(row);
+        }
     }
 
     private static bool HasTime(JsonElement span, string name) =>

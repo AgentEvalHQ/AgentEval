@@ -23,8 +23,15 @@ public sealed class OtlpJsonTraceDecoder : IOtlpTraceDecoder
     }
 
     /// <inheritdoc />
-    public OtlpTraceBatch Decode(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
+    public OtlpTraceBatch Decode(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default) =>
+        Decode(payload, false, out _, cancellationToken);
+
+    internal OtlpTraceBatch DecodeWithOriginal(ReadOnlyMemory<byte> payload, out JsonElement original, CancellationToken cancellationToken) =>
+        Decode(payload, true, out original, cancellationToken);
+
+    private OtlpTraceBatch Decode(ReadOnlyMemory<byte> payload, bool retainOriginal, out JsonElement original, CancellationToken cancellationToken)
     {
+        original = default;
         cancellationToken.ThrowIfCancellationRequested();
         if (payload.Length > _limits.MaxDecodedBytes) throw Limit("decoded byte budget exceeded");
         try
@@ -34,7 +41,9 @@ public sealed class OtlpJsonTraceDecoder : IOtlpTraceDecoder
             using var document = JsonDocument.Parse(payload, new() { MaxDepth = _limits.MaxDepth });
             var reader = new Reader(_limits, cancellationToken);
             reader.CheckStructure(document.RootElement);
-            return reader.Batch(document.RootElement);
+            var batch = reader.Batch(document.RootElement);
+            if (retainOriginal) original = document.RootElement.Clone();
+            return batch;
         }
         catch (Exception error) when (error is JsonException or FormatException or InvalidOperationException or OverflowException or ArgumentException)
         { throw Malformed(); }
