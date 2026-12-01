@@ -231,6 +231,25 @@
     href: missioncontrol/api-design.md
   - name: Shared evidence and governance queries
     href: mission-control-queries.md
+    items:
+    - name: Evidence query CLI
+      href: evidence-query-cli.md
+    - name: Native comparison
+      href: native-eval-comparison.md
+    - name: Verified comparison queries
+      href: verified-comparison-query.md
+    - name: Comparison uncertainty
+      href: comparison-uncertainty.md
+    - name: Verified result content
+      href: verified-result-content.md
+    - name: Recorded lineage
+      href: recorded-lineage-query.md
+    - name: Sealed trace queries
+      href: sealed-trace-queries.md
+    - name: Local decision commands
+      href: local-decision-commands.md
+    - name: Checkpoint planning
+      href: checkpoint-planning.md
   - name: Derived evidence index
     href: evidence-index.md
   - name: Charting
@@ -255,6 +274,16 @@
       href: attestation/artifact-evidence/v1/index.md
   - name: AEF ingestion
     href: aef-ingestion.md
+  - name: Recorded evaluations
+    href: recorded-evaluation-writer.md
+  - name: AEF tool sequences
+    href: aef-tool-sequences.md
+  - name: Metric trace links
+    href: metric-trace-links.md
+  - name: Trace detail levels
+    href: trace-detail-levels.md
+  - name: Trace measurements
+    href: trace-measurements.md
   - name: OTLP observations
     href: otlp-observations.md
   - name: OTLP dialect mappings

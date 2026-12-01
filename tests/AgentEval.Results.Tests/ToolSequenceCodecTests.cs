@@ -78,7 +78,7 @@ public sealed class ToolSequenceCodecTests
     [Fact]
     public void Read_ExplicitSpanAndDifferentNumberNotation_PreservesExactIdentity()
     {
-        var span = new AefTraceLink("4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7");
+        var span = new AefTraceLink("4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"); // DevSkim: ignore DS173237 — W3C Trace Context example id
         var document = new AefToolSequenceDocument("exact-order", ["read"], [Call("id", "read", 1) with { Span = span }]);
         var bytes = AefToolSequenceCodec.Write(document); var json = Encoding.UTF8.GetString(bytes).Replace("\"version\":1,", "\"version\":1.0,", StringComparison.Ordinal);
         Assert.Contains("\"version\":1.0,", json);

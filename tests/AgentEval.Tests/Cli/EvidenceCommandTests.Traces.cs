@@ -16,12 +16,13 @@ public sealed partial class EvidenceCommandTests
 {
     private (string Id,string ResultId,string Directory) WriteRecordedTraceRun()
     {
+        const string traceId = "4bf92f3577b34da6a3ce929d0e0e4736"; // DevSkim: ignore DS173237 — W3C Trace Context example id
         var run=WriteRun("recorded-trace");
         File.WriteAllText(Path.Combine(run.Directory,"traces.otlp.jsonl"),"""
-        {"resourceSpans":[{"scopeSpans":[{"spans":[{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"00f067aa0ba902b7","name":"SYNTHETIC query regression","startTimeUnixNano":"9007199254740993","endTimeUnixNano":"18446744073709551615","status":{"code":2},"attributes":[{"key":"gen_ai.operation.name","value":{"stringValue":"invoke_agent"}}]}]}]}]}
-        """+"\n");
+        {"resourceSpans":[{"scopeSpans":[{"spans":[{"traceId":"TRACE_CONTEXT_ID","spanId":"00f067aa0ba902b7","name":"SYNTHETIC query regression","startTimeUnixNano":"9007199254740993","endTimeUnixNano":"18446744073709551615","status":{"code":2},"attributes":[{"key":"gen_ai.operation.name","value":{"stringValue":"invoke_agent"}}]}]}]}]}
+        """.Replace("TRACE_CONTEXT_ID", traceId, StringComparison.Ordinal)+"\n");
         var file=Path.Combine(run.Directory,"results.ndjson");var result=JsonNode.Parse(File.ReadAllText(file))!;
-        result["traceLink"]=new JsonObject{["traceId"]="4bf92f3577b34da6a3ce929d0e0e4736",["spanId"]="00f067aa0ba902b7"};File.WriteAllText(file,result.ToJsonString()+"\n");
+        result["traceLink"]=new JsonObject{["traceId"]=traceId,["spanId"]="00f067aa0ba902b7"};File.WriteAllText(file,result.ToJsonString()+"\n");
         var header=Path.Combine(run.Directory,"run.json");var metadata=JsonNode.Parse(File.ReadAllText(header))!;
         metadata["execution"]!["targetMode"]="mocked";File.WriteAllText(header,metadata.ToJsonString());
         File.Delete(Path.Combine(run.Directory,"seal.json"));AefSealer.Seal(run.Directory);

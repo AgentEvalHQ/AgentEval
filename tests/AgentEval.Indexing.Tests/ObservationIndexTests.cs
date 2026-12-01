@@ -96,8 +96,8 @@ public sealed class ObservationIndexTests : IDisposable
     }
 
     [Theory]
-    [InlineData("off", "31332d5a23ec5848320d7fa5ae39a9193b3e9d83c67f7f4c404d81a674a1574c")]
-    [InlineData("on", "58891c500b5e88822e6f2393fe7b2654edf4489eeb3bec44cea846311ee81b1f")]
+    [InlineData("off", "31332d5a23ec5848320d7fa5ae39a9193b3e9d83c67f7f4c404d81a674a1574c")] // DevSkim: ignore DS173237 — expected fixture file digest
+    [InlineData("on", "58891c500b5e88822e6f2393fe7b2654edf4489eeb3bec44cea846311ee81b1f")] // DevSkim: ignore DS173237 — expected fixture file digest
     public void Import_OriginalV2Observation_DoesNotBackfillDetailLevelOrRelabelStoredProvenance(string capture, string hash)
     {
         // Actual persisted bytes produced by the prior library; synthetic telemetry, not provider evidence.

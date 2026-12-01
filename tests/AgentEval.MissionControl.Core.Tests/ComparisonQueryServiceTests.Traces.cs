@@ -20,7 +20,7 @@ namespace AgentEval.MissionControl.Core.Tests;
 // Explicitly synthetic protocol/writer and SQLite integration; no provider calls.
 public sealed partial class ComparisonQueryServiceTests
 {
-    private const string TraceId="4bf92f3577b34da6a3ce929d0e0e4736";
+    private const string TraceId="4bf92f3577b34da6a3ce929d0e0e4736"; // DevSkim: ignore DS173237 — W3C Trace Context example id
     private const string RootSpan="0000000000000001",ChildSpan="0000000000000002",OtherSpan="0000000000000003";
     private TraceQueryService Traces(AefTraceLimits? limits=null,IAefTraceReader? reader=null,EvidenceIndexRoot[]? roots=null,TrustPolicy? policy=null)=>
         new(new SqliteEvidenceSourceLookup(Options),reader??new AefTraceReader(),roots??[Root],policy,limits);
@@ -28,12 +28,12 @@ public sealed partial class ComparisonQueryServiceTests
     [
         JsonNode.Parse("""
         {"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"synthetic-agent"}}]},"scopeSpans":[{"scope":{"name":"synthetic-trace-test","version":"1"},"spans":[
-        {"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"0000000000000001","name":"invoke_agent synthetic","kind":3,"startTimeUnixNano":"1","endTimeUnixNano":"10","attributes":[{"key":"gen_ai.operation.name","value":{"stringValue":"invoke_agent"}},{"key":"gen_ai.usage.input_tokens","value":{"intValue":"9007199254740993"}}]},
-        {"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"0000000000000002","parentSpanId":"0000000000000001","name":"tool call synthetic","startTimeUnixNano":"9007199254740993","endTimeUnixNano":"18446744073709551615","status":{"code":2,"message":"synthetic telemetry error; no evaluation verdict"},"attributes":[{"key":"gen_ai.usage.output_tokens","value":{"intValue":"12"}},{"key":"gen_ai.usage.completion_tokens","value":{"intValue":"13"}}],"events":[{"name":"recorded event","timeUnixNano":"18446744073709551615"}],"links":[{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"0000000000000001"}]}]}]}]}
-        """)!.AsObject(),
+        {"traceId":"TRACE_CONTEXT_ID","spanId":"0000000000000001","name":"invoke_agent synthetic","kind":3,"startTimeUnixNano":"1","endTimeUnixNano":"10","attributes":[{"key":"gen_ai.operation.name","value":{"stringValue":"invoke_agent"}},{"key":"gen_ai.usage.input_tokens","value":{"intValue":"9007199254740993"}}]},
+        {"traceId":"TRACE_CONTEXT_ID","spanId":"0000000000000002","parentSpanId":"0000000000000001","name":"tool call synthetic","startTimeUnixNano":"9007199254740993","endTimeUnixNano":"18446744073709551615","status":{"code":2,"message":"synthetic telemetry error; no evaluation verdict"},"attributes":[{"key":"gen_ai.usage.output_tokens","value":{"intValue":"12"}},{"key":"gen_ai.usage.completion_tokens","value":{"intValue":"13"}}],"events":[{"name":"recorded event","timeUnixNano":"18446744073709551615"}],"links":[{"traceId":"TRACE_CONTEXT_ID","spanId":"0000000000000001"}]}]}]}]}
+        """.Replace("TRACE_CONTEXT_ID", TraceId, StringComparison.Ordinal))!.AsObject(),
         JsonNode.Parse("""
-        {"resourceSpans":[{"scopeSpans":[{"spans":[{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"0000000000000003","parentSpanId":"ffffffffffffffff","name":"external parent boundary","startTimeUnixNano":"0","endTimeUnixNano":"0"}]}]}]}
-        """)!.AsObject()
+        {"resourceSpans":[{"scopeSpans":[{"spans":[{"traceId":"TRACE_CONTEXT_ID","spanId":"0000000000000003","parentSpanId":"ffffffffffffffff","name":"external parent boundary","startTimeUnixNano":"0","endTimeUnixNano":"0"}]}]}]}
+        """.Replace("TRACE_CONTEXT_ID", TraceId, StringComparison.Ordinal))!.AsObject()
     ];
     private (string Id,string Directory,string ResultId) WriteTrace(string name,JsonObject[]? messages=null,bool capture=true,bool recording=true,bool link=true)
     {

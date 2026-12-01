@@ -14,7 +14,7 @@ public sealed class AefEvalRecordingTests : IDisposable
 {
     private readonly string _out = AefTestRuns.TempPath("eval-recording");
     private static readonly DateTimeOffset Start = new(2026, 11, 25, 12, 0, 0, TimeSpan.Zero);
-    private const string Trace = "4bf92f3577b34da6a3ce929d0e0e4736";
+    private const string Trace = "4bf92f3577b34da6a3ce929d0e0e4736"; // DevSkim: ignore DS173237 — W3C Trace Context example id
     private const string Span = "00f067aa0ba902b7";
 
     public void Dispose() => AefTestRuns.Delete(_out);
@@ -90,7 +90,7 @@ public sealed class AefEvalRecordingTests : IDisposable
     {
         using var session = AefEvalWriter.Start(_out, Options(false), Start);
         session.AddTraces(Recording(Trace, Span));
-        session.AddWithTrace(Result(true), "c1", wrongSpan ? new(Trace, "1111111111111111") : new("11111111111111111111111111111111", Span));
+        session.AddWithTrace(Result(true), "c1", wrongSpan ? new(Trace, "1111111111111111") : new("11111111111111111111111111111111", Span)); // DevSkim: ignore DS173237 — invalid synthetic trace identity
         Assert.Throws<AefInputException>(() => session.Complete(Start.AddSeconds(1)));
         Assert.False(File.Exists(Path.Combine(session.Directory, "seal.json")));
     }
