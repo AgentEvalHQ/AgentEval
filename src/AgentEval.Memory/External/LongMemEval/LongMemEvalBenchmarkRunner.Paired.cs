@@ -61,7 +61,8 @@ public partial class LongMemEvalBenchmarkRunner
             entries,
             executionLabel: "normal",
             ct,
-            loaded, onCompleted: question => progress?.OnQuestionCompleted?.Invoke(LongMemEvalArm.Normal, question));
+            loaded, onCompleted: question => progress?.OnQuestionCompleted?.Invoke(LongMemEvalArm.Normal, question),
+            requestedAnswerModel: normalConfig.ModelId);
         progress?.OnArmCompleted?.Invoke(LongMemEvalArm.Normal, normal);
 
         ct.ThrowIfCancellationRequested();
@@ -84,7 +85,8 @@ public partial class LongMemEvalBenchmarkRunner
             OracleProjectionReport.From(
                 LongMemEvalOracleOptions.GoldOnly,
                 projections.Select(projection => projection.Realised).ToArray()),
-            onCompleted: question => progress?.OnQuestionCompleted?.Invoke(LongMemEvalArm.Oracle, question));
+            onCompleted: question => progress?.OnQuestionCompleted?.Invoke(LongMemEvalArm.Oracle, question),
+            requestedAnswerModel: oracleConfig.ModelId);
         progress?.OnArmCompleted?.Invoke(LongMemEvalArm.Oracle, oracle);
 
         double? oracleGap =

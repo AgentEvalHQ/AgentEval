@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 AgentEval Contributors
 
+using System.Text.Json.Serialization;
+
 namespace AgentEval.Memory.External.Models;
 
 /// <summary>
@@ -8,13 +10,27 @@ namespace AgentEval.Memory.External.Models;
 /// </summary>
 public class ExternalBenchmarkOptions
 {
+    private IReadOnlyList<string>? _questionIds;
+
     /// <summary>Maximum supported judge retries.</summary>
     public const int MaximumJudgeRetries = 3;
 
-    internal const int MaximumJudgeOutputTokens = 4096;
+    /// <summary>Maximum supported judge output-token budget.</summary>
+    public const int MaximumJudgeOutputTokens = 4096;
+
+    /// <summary>Initial judge output-token budget for LongMemEval.</summary>
+    public const int DefaultJudgeMaxOutputTokens = 1024;
 
     /// <summary>Maximum number of questions to run (null = all, runs every question in the dataset). Default: null.</summary>
     public int? MaxQuestions { get; init; } = null;
+
+    /// <summary>Exact question IDs in execution order. Null uses the usual sampling path.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? QuestionIds
+    {
+        get => _questionIds;
+        init => _questionIds = value is null ? null : Array.AsReadOnly(value.ToArray());
+    }
 
     /// <summary>
     /// Use stratified sampling to ensure proportional representation of each question type.
@@ -241,7 +257,25 @@ public class ExternalBenchmarkOptions
     /// capped at 4096; response-format fallbacks keep the current attempt's budget.
     /// Set <see cref="MaxJudgeRetries"/> to zero for a fixed single-attempt allocation.
     /// </summary>
-    public int JudgeMaxOutputTokens { get; init; } = 1024;
+    public int JudgeMaxOutputTokens { get; init; } = DefaultJudgeMaxOutputTokens;
+
+    /// <summary>Records the budget and content-free disposition of each judge client dispatch. Defaults to off.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CaptureJudgeDispatches { get; init; }
+
+    /// <summary>Record the terminal, content-free judge verdict in question results.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CaptureJudgeVerdict { get; init; }
+
+    /// <summary>Records declared and client-reported model identity by answer and judge role.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CaptureRoleModels { get; init; }
+
+    /// <summary>Opt-in count or percentage limit on judge-inconclusive questions. Enables dispatch capture.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JudgeInconclusiveLimit? MaxInconclusive { get; init; }
+
+    internal bool RecordsJudgeDispatches => CaptureJudgeDispatches || MaxInconclusive.HasValue;
 
     /// <summary>Controls diagnostic evidence retained from judge responses.</summary>
     public JudgeEvidenceMode JudgeEvidenceMode { get; init; } = JudgeEvidenceMode.Outcome;
@@ -299,6 +333,7 @@ public class ExternalBenchmarkOptions
     /// <summary>Validates bounded judge and evidence configuration before provider calls begin.</summary>
     public void Validate()
     {
+        ValidateQuestionSelection();
         if (!Enum.IsDefined(JudgeFailurePolicy))
             throw new ArgumentOutOfRangeException(nameof(JudgeFailurePolicy));
         if (!Enum.IsDefined(JudgeEvidenceMode))
@@ -393,6 +428,8 @@ public class ExternalBenchmarkOptions
                 nameof(AnswerTemperature), AnswerTemperature,
                 "AnswerTemperature must be null or a finite value between 0 and 2.");
         }
+        MaxInconclusive?.Validate();
+
         if (JudgeMaxOutputTokens is < 1 or > MaximumJudgeOutputTokens)
         {
             throw new ArgumentOutOfRangeException(
@@ -405,5 +442,43 @@ public class ExternalBenchmarkOptions
                 nameof(EvidenceTopK), EvidenceTopK,
                 $"EvidenceTopK must be between 1 and {QuestionEvidenceEnvelope.MaximumReferences}.");
         }
+    }
+
+    internal void ValidateQuestionSelection()
+        => ValidateExactSelection(QuestionIds, MaxQuestions.HasValue || RandomSeed.HasValue ||
+            IncludeQuestionTypes is { Count: > 0 } ||
+            AbstentionPolicy != AbstentionSamplingPolicy.AsSampled || AbstentionTargetProportion.HasValue);
+
+    internal static void ValidateExactSelection(IReadOnlyList<string>? ids, bool usesSampling)
+    {
+        if (ids is null)
+            return;
+        if (usesSampling)
+            throw new BenchmarkQuestionSelectionException("an exact selection was combined with sampling options",
+                "remove the question cap, sample seed, type filter and abstention sampling constraints");
+        if (ids.Count == 0)
+            throw new BenchmarkQuestionSelectionException("the exact selection is empty", "supply at least one question ID");
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < ids.Count; i++)
+        {
+            var id = ids[i];
+            if (string.IsNullOrWhiteSpace(id) || id.Any(char.IsControl) || !string.Equals(id, id.Trim(), StringComparison.Ordinal))
+                throw new BenchmarkQuestionSelectionException($"the ID at position {i + 1} is blank or contains unexpected whitespace",
+                    "use a literal question ID from the corpus");
+            if (!seen.Add(id))
+                throw new BenchmarkQuestionSelectionException($"the ID at position {i + 1} occurs earlier in the list",
+                    "remove the duplicate question ID");
+        }
+    }
+}
+
+/// <summary>The requested exact question selection cannot be resolved without changing it.</summary>
+public sealed class BenchmarkQuestionSelectionException : ArgumentException
+{
+    internal BenchmarkQuestionSelectionException(string actual, string suggestions)
+        : base($"Expected: an ordered list of unique corpus question IDs. Actual: {actual}. Suggestions: {suggestions}. Because: exact question selections cannot be changed silently.",
+            "questionIds")
+    {
     }
 }

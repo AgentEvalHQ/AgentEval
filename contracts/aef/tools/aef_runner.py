@@ -355,7 +355,7 @@ def target_suite(target, suite):
 # ---------------------------------------------------------------------------- times and durations (ENC-8, ENC-9)
 
 _TIME = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]{1,9}))?Z")
-_DURATION = re.compile(r"P(?:([0-9]{1,5})D)?(?:T(?:([0-9]{1,5})H)?(?:([0-9]{1,5})M)?)?")
+_DURATION = re.compile(r"P(?:([0-9]{1,5})D)?(?:T(?:([0-9]{1,5})H)?(?:([0-9]{1,5})M)?(?:([0-9]{1,5})S)?)?")
 EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
 
 
@@ -387,12 +387,12 @@ def format_time(instant):
 
 
 def duration_seconds(text):
-    """ENC-9: P[nD][T[nH][nM]], at least one part and no T without one."""
+    """ENC-9: P[nD][T[nH][nM][nS]], whole seconds, at least one part and no empty time part."""
     m = _DURATION.fullmatch(text) if isinstance(text, str) else None
-    if not m or not any(m.groups()) or ("T" in text and m.group(2) is None and m.group(3) is None):
+    if not m or not any(m.groups()) or ("T" in text and not any(m.groups()[1:])):
         raise InputError(f"{text!r} is not a duration ([ENC-9])")
-    days, hours, minutes = (int(g or 0) for g in m.groups())
-    return days * 86400 + hours * 3600 + minutes * 60
+    days, hours, minutes, seconds = (int(g or 0) for g in m.groups())
+    return days * 86400 + hours * 3600 + minutes * 60 + seconds
 
 
 class Clock:

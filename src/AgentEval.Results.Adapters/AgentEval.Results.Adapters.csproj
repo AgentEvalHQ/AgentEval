@@ -13,6 +13,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="AgentEval.Results.Adapters.Tests" />
     <InternalsVisibleTo Include="AgentEval.MissionControl" />
+    <InternalsVisibleTo Include="AgentEval.MissionControl.Core" />
   </ItemGroup>
 
   <ItemGroup>

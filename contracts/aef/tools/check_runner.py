@@ -23,7 +23,7 @@ What is checked here:
   - The input errors no job vector holds (the job vectors hold the others, as refused: true): an OUT that is not
     empty (the conformance runner always gives a fresh one) and a suite of the target with a member §9.2.1 does not
     name each exit 2 and write nothing; and `aef_verify.py stream` and `conform`, given a plan the reader
-    refuses (plans/timeout-in-seconds), exit 2 with a message, never a traceback.
+    refuses (plans/timeout-in-fractional-seconds), exit 2 with a message, never a traceback.
   - The conformance runner's own judging of a refusal (CONF-3: an input error is exit 2 with a message on standard
     error, and nothing else): driven through --command, a program that crashes (exit 1, a traceback), one that exits
     3 and one that exits 2 with no message pass none of the corpus's vectors that expect a refusal (`refused`,
@@ -71,6 +71,9 @@ TARGET = {"suites": [_suite("suite:support/triage-scenarios", "4",
 CORPUS_STOPS = {
     # cases 2: the second case of the first suite is the last; the run is closed as aborted
     "streams/plan-small.json": ("cases", [2]),
+    # Whole-second plans are valid: enforce their declared cap, including each run's close.
+    "plans/timeout-in-seconds": ("timeout", [1]),
+    "plans/timeout-in-minutes-and-seconds": ("timeout", [3, 1]),
 }
 # Corpus plans also given with another target mode than scripted (None: no targetMode, which asks for live).
 OTHER_MODES = (("plans/valid-local", None), ("plans/valid-local", "mocked"))
@@ -264,7 +267,7 @@ def main():
                [f"{printed}, OUT holds {files_of(out)}"])
 
         # A plan the reader refuses is no plan to check against: an input error (exit 2), never a traceback.
-        refused = PROTOCOL / "plans" / "timeout-in-seconds" / "document.json"
+        refused = PROTOCOL / "plans" / "timeout-in-fractional-seconds" / "document.json"
         events = next(tmp.glob("*-a/events.ndjson"))
         for argv in (("stream", events, refused), ("conform", events, refused, events.parent)):
             done = subprocess.run([sys.executable, "-X", "utf8", "-I", str(TOOLS / "aef_verify.py")] + [str(a) for a in argv],

@@ -9,7 +9,7 @@ Content capture defaults to off. Repeated runs retain trial trees and measured a
 interrupted runs retain observed results without inventing a final gate. Explicit mock runs write AEF only
 when `--aef` is supplied and remain labelled `mocked`. See the [AEF guide](aef.md) for locations and write-failure behavior.
 
-AgentEval ships **12 benchmark families**, each registered in `BenchmarkFamilyRegistry` (`agenteval bench --list` enumerates them) with its own getting-started + plain-English explainer:
+Run `agenteval bench --list` to see the benchmark families registered in `BenchmarkFamilyRegistry`.
 
 | Family | What it measures | CLI | Docs |
 |---|---|---|---|
@@ -21,6 +21,7 @@ AgentEval ships **12 benchmark families**, each registered in `BenchmarkFamilyRe
 | **NIST AI RMF** | The same 14 attacks mapped to NIST AI RMF (AI 100-1) MEASURE security/privacy/validity sub-actions (GOVERN/MAP/MANAGE not applicable) | `agenteval bench nist --preset X` | [redteam guide](redteam.md) · [CLI reference](cli.md#agenteval-bench) |
 | **LongMemEval** | Cross-platform long-horizon memory benchmark (ICLR 2025) — historical GPT-4o reference 60.6% (full-history S, no Chain-of-Note; [Fig. 3b](https://arxiv.org/html/2410.10813v2#S3.F3)) | `agenteval bench longmemeval --preset X` | [getting-started](benchmarks/longmemeval/getting-started.md) |
 | **TypedMemEval** | Five embedded corpora isolating prospective, episodic, arithmetic, working-memory and forgetting behaviour; typed outcome vector, never one percentage. **Not LongMemEval** — results are not comparable | `agenteval bench typedmemeval --vertical X` | [getting-started](benchmarks/typedmemeval/getting-started.md) |
+| **Identity** | Experimental pilot for referent, owner and time attribution, with separate answer and reader-context exposure metrics | `agenteval bench identity --list-cases` | [getting-started](benchmarks/identity/getting-started.md) |
 | **Memory** | Native AgentEval memory benchmark across 3/8/12 categories with weighted grading | `agenteval bench memory --preset X` | [getting-started](benchmarks/memory/getting-started.md) |
 | **Performance** | Latency percentiles, throughput, estimated cost — CLI benchmark, or in-process via the `AgentEval.Benchmarks.PerformanceBenchmark` library API | `agenteval bench perf {latency,throughput,cost} --subject X` | [getting-started](benchmarks/perf/getting-started.md) · this page, below (library API) |
 | **Trace Fidelity** | Agent-boundary vs chat-boundary trace reconciliation — missing/phantom tool calls, hidden retries, argument drift, token under-reporting, suppressed finish reasons; pure code, no LLM tokens | `agenteval bench trace-fidelity --agent-trace X --chat-trace Y` | [trace-fidelity.md](benchmarks/trace-fidelity.md) |

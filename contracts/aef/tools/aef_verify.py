@@ -395,18 +395,18 @@ def parse_time(text):
     return int(moment.timestamp()), int((m.group(7) or "").ljust(9, "0"))
 
 
-# ENC-9: P, an optional <n>D, then an optional T with <n>H, <n>M or both in that order; n is 1-5 digits; at least one
-# part, and no T without a part after it. Freshness and plan timeouts share it.
-DURATION = re.compile(r"P(?:[0-9]{1,5}D(?:T(?:[0-9]{1,5}H(?:[0-9]{1,5}M)?|[0-9]{1,5}M))?"
-                      r"|T(?:[0-9]{1,5}H(?:[0-9]{1,5}M)?|[0-9]{1,5}M))")
-_DURATION_PART = re.compile(r"([0-9]{1,5})([DHM])")
+# ENC-9: whole D/H/M/S components, each 1-5 ASCII digits, in order; at least one and no empty time part.
+# Independently parse the complete portable schema grammar; freshness and plan timeouts share it.
+_DURATION_TIME = r"(?:[0-9]{1,5}H(?:[0-9]{1,5}M)?(?:[0-9]{1,5}S)?|[0-9]{1,5}M(?:[0-9]{1,5}S)?|[0-9]{1,5}S)"
+DURATION = re.compile(r"P(?:[0-9]{1,5}D(?:T" + _DURATION_TIME + r")?|T" + _DURATION_TIME + r")")
+_DURATION_PART = re.compile(r"([0-9]{1,5})([DHMS])")
 
 
 def parse_duration(text):
     """The seconds of an ENC-9 duration; ValueError for anything else. (M follows T in the grammar: minutes.)"""
     if not isinstance(text, str) or not DURATION.fullmatch(text):
         raise ValueError(f"{text!r} is not a duration")
-    return sum(int(n) * {"D": 86400, "H": 3600, "M": 60}[unit] for n, unit in _DURATION_PART.findall(text))
+    return sum(int(n) * {"D": 86400, "H": 3600, "M": 60, "S": 1}[unit] for n, unit in _DURATION_PART.findall(text))
 
 
 def time_key(text):

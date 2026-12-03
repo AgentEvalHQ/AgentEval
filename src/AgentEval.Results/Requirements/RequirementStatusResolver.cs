@@ -13,7 +13,11 @@ public sealed record RequirementObservation(string RunHash, string ResultId, str
 public sealed record RequirementReview(string RunHash, string Target, string Status, string Event);
 
 /// <summary>Sealed and overlay identities needed to reproduce the selected evidence view.</summary>
-public sealed record RequirementEvidenceIdentity(string RunId, string RunHash, string OverlayDigest);
+public sealed record RequirementEvidenceIdentity(string RunId, string RunHash, string OverlayDigest)
+{
+    /// <summary>Projection used for this snapshot; sealed and overlay hashes alone do not select historical semantics.</summary>
+    public string OverlayView { get; init; } = "canonical-aef/1";
+}
 
 /// <summary>One computed requirement, including the sealed base, optional effective result and scoped waiver history.</summary>
 public sealed record RequirementStatus(string Id, string BaseStatus, string EffectiveStatus, string Status,
@@ -51,11 +55,14 @@ public sealed class RequirementStatusResolver : IRequirementStatusResolver
         if (evidence.GroupBy(e => e.RunHash).Any(g => g.Select(e => e.OverlayDigest).Distinct().Skip(1).Any()))
             throw RequirementEvidenceReader.Error("one overlay view for each selected sealed run", "conflicting overlay snapshots",
                 "Select one explicit snapshot per run hash.");
+        if (evidence.Select(e => e.OverlayView).Distinct().Skip(1).Any())
+            throw RequirementEvidenceReader.Error("one explicit overlay projection", "mixed canonical and historical snapshots",
+                "Read all selected evidence using the same projection.");
         // Hash identity, not a path alias or duplicated CLI argument, defines one run.
         var runs = evidence.DistinctBy(e => e.RunHash).OrderBy(e => e.RunHash, StringComparer.Ordinal).ToArray();
         return new(catalogue.Digest, policyDigest, at.ToString(), subject,
             Array.AsReadOnly(runs.Select(r => r.RunHash).ToArray()),
-            Array.AsReadOnly(runs.Select(r => new RequirementEvidenceIdentity(r.RunId, r.RunHash, r.OverlayDigest)).ToArray()),
+            Array.AsReadOnly(runs.Select(r => new RequirementEvidenceIdentity(r.RunId, r.RunHash, r.OverlayDigest) { OverlayView = r.OverlayView }).ToArray()),
             Array.AsReadOnly(catalogue.Requirements.Select(rule => Evaluate(rule, subject, runs, at)).ToArray()));
     }
 

@@ -100,7 +100,7 @@ public static class CrossFileRules
         private readonly Dictionary<string, JsonObject> _metrics = new(StringComparer.Ordinal);
         private readonly HashSet<string> _resultIds = new(StringComparer.Ordinal);
         private readonly HashSet<string> _evidenceIds = new(StringComparer.Ordinal);
-        private readonly (HashSet<string> Traces, HashSet<(string Trace, string Span)> Spans)? _spans;
+        private readonly HashSet<(string Trace, string? Span)>? _unresolvedTraceLinks;
 
         public Checker(AefRunFolder folder, AefRunDocuments documents, IReadOnlySet<string> withheld)
         {
@@ -130,20 +130,36 @@ public static class CrossFileRules
 
             if (documents.Traces.Present)
             {
-                var traces = new HashSet<string>(StringComparer.Ordinal);
-                var spans = new HashSet<(string, string)>();
-                foreach (var (_, data) in documents.Traces.Objects)
-                {
-                    foreach (var span in Otlp.Spans(data))
-                    {
-                        // Ids compare without regard to letter case (§3.9 trace-link).
-                        var trace = (AefNode.String(span["traceId"]) ?? "").ToLowerInvariant();
-                        traces.Add(trace);
-                        spans.Add((trace, (AefNode.String(span["spanId"]) ?? "").ToLowerInvariant()));
-                    }
-                }
+                _unresolvedTraceLinks = UnresolvedTraceLinks(documents);
+            }
+        }
 
-                _spans = (traces, spans);
+        private static HashSet<(string Trace, string? Span)> UnresolvedTraceLinks(AefRunDocuments documents)
+        {
+            var remaining = new HashSet<(string Trace, string? Span)>();
+            foreach (var (_, result) in documents.Results.Objects)
+                AddLink(result["traceLink"]);
+            foreach (var (_, evidence) in documents.Evidence.Objects)
+                AddLink(evidence["link"]);
+
+            if (remaining.Count == 0) return remaining;
+            // Framing and I-JSON checks have already read every line. This pass only resolves recorded links.
+            foreach (var (_, data) in documents.Traces.Objects)
+            {
+                foreach (var span in Otlp.Spans(data))
+                {
+                    var trace = (AefNode.String(span["traceId"]) ?? "").ToLowerInvariant();
+                    remaining.Remove((trace, null));
+                    remaining.Remove((trace, (AefNode.String(span["spanId"]) ?? "").ToLowerInvariant()));
+                    if (remaining.Count == 0) return remaining;
+                }
+            }
+            return remaining;
+
+            void AddLink(JsonNode? link)
+            {
+                if (AefNode.String(AefNode.Get(link, "traceId")) is { } trace)
+                    remaining.Add((trace.ToLowerInvariant(), AefNode.String(AefNode.Get(link, "spanId"))?.ToLowerInvariant()));
             }
         }
 
@@ -703,17 +719,8 @@ public static class CrossFileRules
 
         // §3.9 trace-link: with traces.otlp.jsonl present, a span link names one of its spans; a traceLink without
         // spanId names a trace, which resolves when any span has that traceId. Without the file, nothing is verified.
-        private bool SpanResolves(string traceId, string? spanId)
-        {
-            if (_spans is not { } known)
-            {
-                return true;
-            }
-
-            var (traces, spans) = known;
-            var trace = traceId.ToLowerInvariant();
-            return spanId is null ? traces.Contains(trace) : spans.Contains((trace, spanId.ToLowerInvariant()));
-        }
+        private bool SpanResolves(string traceId, string? spanId) =>
+            _unresolvedTraceLinks?.Contains((traceId.ToLowerInvariant(), spanId?.ToLowerInvariant())) != true;
 
         // A usage list that names one role and model twice ([RES-10]): compared as written, an absent model a value
         // of its own.

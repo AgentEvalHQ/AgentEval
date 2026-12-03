@@ -2,8 +2,17 @@
 
 ## Unreleased (draft): pre-release fixes before the 1.0 tag
 
-AEF 1.0 is settled but not yet tagged. These are changes to 1.0 itself, made before the `aef-1.0` tag: what critic
-round 11 found, and what AgentEval needs to write AEF natively. None is an erratum.
+AEF 1.0 remains an unpublished candidate. These are changes to 1.0 itself before the `aef-1.0` tag, including
+integration findings from AgentEval. Final format freeze, independent review and publication remain separate gates.
+None of these pre-release changes is an erratum.
+
+- **Exact whole-second durations** (2026-11-26): [ENC-9] now includes seconds in both checkpoint freshness and
+  run-plan timeouts. An external requirement catalogue can declare 90 seconds; rounding that value to minutes
+  either weakens or silently tightens its rule. `PT90S` and `PT1M30S` now preserve the same exact duration.
+  Fractional seconds, weeks/months, reordered or duplicate components remain invalid; existing valid spellings
+  and nanosecond freshness-boundary semantics are unchanged. Writer/derived reader schemas, .NET and independent
+  Python implementations, and independently specified schema/decision/job vectors are updated together. Existing
+  sealed evidence is not rewritten. This refines the unpublished candidate; it does not freeze or release AEF.
 
 - **Prospective DCO enforcement** (2026-10-24): the lead editor confirmed certification and directed that
   historical commit messages remain unchanged. Governance records the two exact pre-policy unsigned IDs;

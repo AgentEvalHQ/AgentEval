@@ -213,6 +213,23 @@ def vectors():
               why="a one-minute timeout: two 20-second cases fit; a third, with the second needed to close and seal "
                   "its run, would end after it (40 + 20 + 1 > 60), so the runner seals the first run as aborted and "
                   "ends with job.failed naming timeout, 41 seconds in")),
+        ("timeout-in-whole-seconds",
+         plan("plan-job-timeout-in-whole-seconds", [(TRIAGE, "quality", None)], {"maxUsd": 5.0, "timeout": "PT30S"}),
+         target(TRIAGE), None,
+         dict(terminal="job.failed", limit="timeout", runs=[run(TRIAGE, "aborted", 1)],
+              spentUsd=0.25, estimated={"cases": 3, "usdLow": 0.75, "usdHigh": 0.75}, endsAt="2026-10-09T09:00:21Z",
+              rules=["ENC-9", "PLAN-9", "PLAN-10", "STRM-1", "STRM-3", "RUN-5"],
+              why="a 30-second cap: one 20-second case plus its one-second close fits; a second would exceed it, "
+                  "so the first run is sealed as aborted and the job fails at 21 seconds")),
+        *((name, plan("plan-job-" + name, [(ESCALATION, "quality", None), (HANDOFF, "quality-handoff", None)],
+                       {"maxUsd": 10, "timeout": duration}), target(ESCALATION, HANDOFF), None,
+           dict(terminal="job.failed", limit="timeout", runs=[run(ESCALATION, "completed", 3), run(HANDOFF, "aborted", 1)],
+                spentUsd=1.0, estimated={"cases": 6, "usdLow": 1.5, "usdHigh": 1.5}, endsAt="2026-10-09T09:01:22Z",
+                rules=["ENC-9", "PLAN-9", "PLAN-10", "STRM-1", "STRM-3", "RUN-5"],
+                why="90 seconds in either spelling: the first three cases plus close take 61 seconds; one more "
+                    "case plus closing fits at 82 seconds, but a fifth would exceed 90. Keep the completed first "
+                    "run and the partially completed aborted second run.")) for name, duration in [
+             ("timeout-in-ninety-seconds", "PT90S"), ("timeout-in-minute-and-seconds", "PT1M30S")]),
         # -- the bounds (R7-2)
         ("cost-bound-stops",
          plan("plan-job-cost-bound-stops", [(billing, "quality", None)], {"maxUsd": 1.0}),
@@ -392,9 +409,9 @@ def vectors():
                                 "one close of a second would take it past: an input error found before anything is "
                                 "written", at="9999-12-31T23:59:00Z")),
         ("plan-reader-refuses",
-         plan("plan-job-reader-refuses", [(TRIAGE, "quality", None)], {"maxUsd": 5.0, "timeout": "PT30S"}),
+         plan("plan-job-reader-refuses", [(TRIAGE, "quality", None)], {"maxUsd": 5.0, "timeout": "PT30.5S"}),
          target(TRIAGE), None,
-         refused(["PLAN-7", "VER-3", "ENC-9"], "the plan's timeout is no duration (ENC-9 has no seconds): the reader "
+         refused(["PLAN-7", "VER-3", "ENC-9"], "the plan's timeout is no duration (ENC-9 has no fractional seconds): the reader "
                                                "schema refuses the plan, and its planId can be read, so the runner "
                                                "refuses it with job.refused naming that planId and the SHA-256 of "
                                                "the plan's bytes")),

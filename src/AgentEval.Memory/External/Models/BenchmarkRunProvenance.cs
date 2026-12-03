@@ -58,6 +58,10 @@ public sealed class BenchmarkRunProvenance
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AgentEvalVersion { get; init; }
 
+    /// <summary>Answer and judge client model and provider metadata, captured when requested.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BenchmarkRoleModels? RoleModels { get; init; }
+
     /// <summary>Resolved dataset path; null unless <see cref="RunProvenanceMode.Full"/>.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DatasetPath { get; init; }
@@ -86,7 +90,8 @@ public sealed class BenchmarkRunProvenance
 
     /// <summary>
     /// SHA-256 over the ordered selected question ids. Two runs sharing this value drew exactly the
-    /// same questions in the same order; null unless <see cref="RunProvenanceMode.Full"/>.
+    /// same questions in the same order. Present in full provenance or when an exact selection
+    /// is recorded in prompt-only provenance.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SelectedQuestionIdFingerprint { get; init; }

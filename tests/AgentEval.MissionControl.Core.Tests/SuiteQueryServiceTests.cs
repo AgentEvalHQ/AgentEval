@@ -76,6 +76,28 @@ public sealed partial class SuiteQueryServiceTests : IDisposable
     }
 
     [Fact]
+    public void Identity_SealedSelectionMetadata_ReadsEndAndBranchAndRefusesChangedHeader()
+    {
+        using var writer = Writer();
+        writer.BindRoots([Root]);
+        var id = WriteDefinition(writer, "recorded-branch", frozen: true, aborted: false, gitBranch: "release/Exact");
+        var noBranch = WriteDefinition(writer, "without-branch", frozen: true, aborted: false);
+        var invalidBranch = WriteDefinition(writer, "invalid-branch", frozen: true, aborted: false, gitBranch: " ");
+        var service = Service(Root);
+        var captured = Assert.IsType<VerifiedSuiteEvidence>(service.Identity(id).Data);
+        Assert.Equal(AefTime.Parse("2026-10-01T10:00:01Z"), captured.Identity.EndedAt);
+        Assert.Equal("release/Exact", captured.Identity.GitBranch);
+        Assert.Null(service.Identity(noBranch).Data!.Identity.GitBranch);
+        Assert.Null(service.Identity(invalidBranch).Data!.Identity.GitBranch);
+        Assert.Null(captured.Identity.ToJson()["gitBranch"]);
+
+        var path = Path.Combine(Root.Directory, "recorded-branch", "run.json");
+        File.WriteAllText(path, File.ReadAllText(path).Replace("release/Exact", "release/Other", StringComparison.Ordinal));
+        Assert.Equal(QueryState.Unavailable, service.Identity(id).State);
+        Assert.Null(service.Identity(id).Data);
+    }
+
+    [Fact]
     public void Compare_CompletedAndAbortedFrozenDefinition_CompatibleWithoutClaimingCompleteness()
     {
         using var writer = Writer(); writer.BindRoots([Root]);
@@ -103,7 +125,8 @@ public sealed partial class SuiteQueryServiceTests : IDisposable
         Assert.False(outcome.Data!.Compatibility.Compatible); Assert.Equal(reason, outcome.Data.Compatibility.Reason);
     }
 
-    private string WriteDefinition(SqliteEvidenceIndexWriter index, string name, bool frozen, bool aborted, double threshold = 0.8, string? padding = null)
+    private string WriteDefinition(SqliteEvidenceIndexWriter index, string name, bool frozen, bool aborted, double threshold = 0.8,
+        string? padding = null, IReadOnlyList<AefTextEvidence>? content = null, string? gitBranch = null)
     {
         var manifest = new SuiteDefinitionReader().Read(Encoding.UTF8.GetBytes(new JsonObject
         {
@@ -114,19 +137,22 @@ public sealed partial class SuiteQueryServiceTests : IDisposable
         }.ToJsonString()));
         var directory = Path.Combine(Root.Directory, name);
         var started = new DateTimeOffset(2026, 10, 1, 10, 0, 0, TimeSpan.Zero);
+        var extension = new JsonObject { ["agenteval.suiteIdentity"] = manifest.Metadata() };
+        if (gitBranch is not null)
+            extension["agenteval.cli"] = new JsonObject { ["verb"] = "eval", ["gitBranch"] = gitBranch };
         var run = AefRunWriter.Create(directory, new AefRunHeader
         {
             RunId = name, Producer = new() { Name = "query-fixture", Version = "1" },
             Subject = new() { Ref = "agent:query", Kind = AefSubjectKind.Agent, Version = "1" },
-            StartedAt = started, ContentCapture = AefContentCapture.Off,
+            StartedAt = started, ContentCapture = content is null ? AefContentCapture.Off : AefContentCapture.On,
             Execution = new() { TargetMode = AefTargetMode.Live, Stimulus = frozen ? AefStimulus.Suite : AefStimulus.Generated },
             Suite = new() { Ref = manifest.SuiteRef, Version = manifest.DefinitionVersion, Frozen = frozen, Digest = manifest.SuiteContentDigest },
-            Ext = new JsonObject { ["agenteval.suiteIdentity"] = manifest.Metadata() }
+            Ext = extension
         });
         run.SetMetrics([new() { Id = "quality", Kind = AefMetricKind.Score, Direction = AefMetricDirection.HigherBetter, Scale = AefScale.Between(0, 1) }]);
         run.PutExtFile(SuiteDefinitionManifest.ExtensionFile, manifest.ToBytes());
-        if (!aborted) run.AddResult(new() { CaseId = "case-a", Path = "quality", Evaluator = new("code:quality"),
-            State = AefState.Passed, Ext = padding is null ? null : new JsonObject { ["fixture.padding"] = padding }, Scores = [new() { Metric = "quality", Value = 0.9 }] });
+        if (!aborted) run.AddResult(run.AttachContent(new() { CaseId = "case-a", Path = "quality", Evaluator = new("code:quality"),
+            State = AefState.Passed, Ext = padding is null ? null : new JsonObject { ["fixture.padding"] = padding }, Scores = [new() { Metric = "quality", Value = 0.9 }] }, content));
         if (!aborted) run.SetSummary(new() { Lanes = [new AefSummaryLane("main", [new() { Metric = "quality", Path = "quality" }])] });
         run.Close(aborted ? AefRunStatus.Aborted : AefRunStatus.Completed, started.AddSeconds(1), aborted ? "cancelled" : null);
         AefSealer.Seal(directory);

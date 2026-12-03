@@ -5,6 +5,7 @@
 using AgentEval.MissionControl.Core;
 using AgentEval.Indexing;
 using AgentEval.Results;
+using AgentEval.Results.Integrity;
 using HotChocolate.CostAnalysis.Types;
 
 namespace AgentEval.MissionControl.GraphQL;
@@ -17,6 +18,8 @@ public sealed record EvidenceResultDetailView(string SourceId, string IndexInsta
     string SealedState, string EffectiveState, string? OverrideEvent, IReadOnlyList<EvidenceReviewView> Reviews,
     IReadOnlyList<EvidenceAssuranceView> Assurance, int UnsealedEvents)
 {
+    /// <summary>Overlay projection used to interpret the verified result at the requested time.</summary>
+    public string OverlayView { get; init; } = EffectiveView.HistoricalProjection;
     /// <summary>Verified decision history in file order, including superseded decisions.</summary>
     public IReadOnlyList<VerifiedDecisionEvent> Decisions { get; init; } = [];
 }
@@ -40,7 +43,7 @@ public sealed partial class Query
             detail.PolicyDigest, detail.At, detail.ResultId, detail.SealedJson, detail.SealedState, detail.EffectiveState,
             detail.OverrideEvent, detail.Reviews.Select(r => new EvidenceReviewView(r.Target, r.Status, r.Event)).ToArray(),
             detail.Assurance.Select(a => new EvidenceAssuranceView(a.Event, a.Shown)).ToArray(), detail.UnsealedEvents)
-            { Decisions = detail.Decisions });
+            { OverlayView = detail.OverlayView, Decisions = detail.Decisions });
     }
 
     private static AefTime ParseViewTime(string value)

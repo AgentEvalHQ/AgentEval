@@ -6,5 +6,8 @@
   <ItemGroup>
     <ProjectReference Include="../AgentEval.Indexing/AgentEval.Indexing.csproj" />
     <ProjectReference Include="../AgentEval.Results/AgentEval.Results.csproj" />
+    <!-- Unpacked desktop/query composition reuses the existing open comparison reader and engine.
+         Neither the BCL-only Results project nor the umbrella package references this query project. -->
+    <ProjectReference Include="../AgentEval.Results.Adapters/AgentEval.Results.Adapters.csproj" />
   </ItemGroup>
 </Project>

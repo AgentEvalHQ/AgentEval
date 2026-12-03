@@ -24,7 +24,7 @@ public interface IAefComplianceArtifactReader
 }
 
 /// <summary>Shared compliance reading boundary for renderers and workspace views.</summary>
-public sealed class AefComplianceArtifactReader : IAefComplianceArtifactReader
+public sealed partial class AefComplianceArtifactReader : IAefComplianceArtifactReader
 {
     private readonly long _maxArtifactBytes;
     private static readonly JsonSerializerOptions Json = new()

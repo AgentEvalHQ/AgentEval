@@ -104,10 +104,36 @@ public sealed class EffectiveView
     /// <summary>Computes the effective view from a run already read and its verified chain.</summary>
     /// <exception cref="IOException">A file cannot be read.</exception>
     public static EffectiveView Compute(AefRunFolder folder, AefRunDocuments documents, OverlayChain chain, AefTime at, TrustPolicy? policy)
+        => ComputeCore(folder, documents, chain, at, policy, historicalDecisions: false);
+
+    /// <summary>
+    /// Projects human state/review effects through the requested declared event time, in file order.
+    /// This is an explicit historical query projection, separate from the canonical AEF view returned by <see cref="Compute(string,AefTime,TrustPolicy)"/>.
+    /// Waiver intervals and complete verified assurance/history remain available. Authorized redactions are always current;
+    /// selecting a past time never restores withheld content. Declared event time is not proof of when bytes were physically recorded.
+    /// </summary>
+    public static EffectiveView ComputeHistorical(string directory, AefTime at, TrustPolicy? policy)
+    {
+        var folder = AefRunFolder.Open(directory);
+        var documents = AefRunDocuments.Read(folder);
+        return ComputeHistorical(folder, documents, OverlayChain.Verify(folder, documents), at, policy);
+    }
+
+    /// <summary>Historical state/review projection over an already verified snapshot, retaining current privacy and full assurance.</summary>
+    public static EffectiveView ComputeHistorical(AefRunFolder folder, AefRunDocuments documents, OverlayChain chain, AefTime at, TrustPolicy? policy)
+        => ComputeCore(folder, documents, chain, at, policy, historicalDecisions: true);
+
+    /// <summary>Versioned meaning of the historical projection; canonical AEF effective-view rules are unchanged.</summary>
+    public const string HistoricalProjection = "declared-decision-time/1; privacy=current";
+
+    private static EffectiveView ComputeCore(AefRunFolder folder, AefRunDocuments documents, OverlayChain chain, AefTime at,
+        TrustPolicy? policy, bool historicalDecisions)
     {
         ArgumentNullException.ThrowIfNull(folder);
         ArgumentNullException.ThrowIfNull(documents);
         ArgumentNullException.ThrowIfNull(chain);
+        if (historicalDecisions && !at.IsValid)
+            throw new ArgumentException("Expected: a valid historical view time. Actual: invalid time. Suggestions: use explicit RFC 3339 UTC. Because: historical queries cannot infer a time.", nameof(at));
 
         // The results in results.ndjson order (the first line of an id when one appears twice) and their sealed states.
         var order = new Dictionary<string, (int Position, string? State)>(StringComparer.Ordinal);
@@ -130,6 +156,9 @@ public sealed class EffectiveView
 
             // §7.3: a kind this version does not know is an annotation, with no effect on any state.
             var kind = AefNode.String(e["kind"]);
+            if (historicalDecisions && (kind is "override" or "adjudicate" or "approve" or "reject") &&
+                AefNode.Time(e["at"]) is { } declared && declared > at)
+                continue;
             if (kind is "override" or "adjudicate")
             {
                 if (result is not null && order.ContainsKey(result))

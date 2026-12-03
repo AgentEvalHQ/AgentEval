@@ -73,12 +73,16 @@ public sealed class AefRunDocuments
     private readonly Dictionary<string, JsonObject> _documents;
     private readonly Dictionary<string, AefRunLines> _lines;
 
-    private AefRunDocuments(Dictionary<string, JsonObject> documents, Dictionary<string, AefRunLines> lines, IReadOnlyList<AefProblem> problems)
+    private AefRunDocuments(AefRunFolder folder, Dictionary<string, JsonObject> documents,
+        Dictionary<string, AefRunLines> lines, IReadOnlyList<AefProblem> problems)
     {
+        Folder = folder;
         _documents = documents;
         _lines = lines;
         Problems = problems;
     }
+
+    internal AefRunFolder Folder { get; }
 
     /// <summary>run.json as read (an I-JSON object, valid against the schema or not), or null when it is absent or does not read.</summary>
     public JsonObject? Run => Document("run.json");
@@ -173,7 +177,7 @@ public sealed class AefRunDocuments
             }
         }
 
-        return new AefRunDocuments(documents, lines, AefProblemOrder.Sort(problems));
+        return new AefRunDocuments(folder, documents, lines, AefProblemOrder.Sort(problems));
     }
 
     /// <summary>

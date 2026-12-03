@@ -4,6 +4,7 @@
 using System.Text.Json;
 
 using AgentEval.Core;
+using AgentEval.Evals.Meta;
 using AgentEval.Memory.External.LongMemEval;
 using AgentEval.Memory.External.Models;
 using AgentEval.Memory.Models;
@@ -123,6 +124,54 @@ public sealed class LongMemEvalJudgeRunnerPropagationTests
         Assert.DoesNotContain("JudgeReasoning", serialized, StringComparison.Ordinal);
         Assert.DoesNotContain("JudgePredicateResults", serialized, StringComparison.Ordinal);
         Assert.DoesNotContain("JudgePredicateCombinationRule", serialized, StringComparison.Ordinal);
+        Assert.DoesNotContain("JudgeDispatches", serialized, StringComparison.Ordinal);
+        Assert.DoesNotContain("MaxInconclusive", serialized, StringComparison.Ordinal);
+        Assert.DoesNotContain("JudgeIntegrity", serialized, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task MaxInconclusive_RecoveredDispatchDoesNotCountAsAnInconclusiveQuestion()
+    {
+        using var dataset = Dataset.WithQuestions(1);
+        var judge = new LongMemEvalStructuredJudgeTests.RecordingChatClient(
+            LongMemEvalStructuredJudgeTests.Response("partial", ChatFinishReason.Length),
+            LongMemEvalStructuredJudgeTests.Response("yes"));
+
+        var result = await RunAsync(dataset.Path, judge, new ExternalBenchmarkOptions
+        {
+            MaxInconclusive = new JudgeInconclusiveLimit(0)
+        });
+
+        var integrity = Assert.IsType<BenchmarkJudgeIntegrity>(result.JudgeIntegrity);
+        Assert.False(integrity.LimitExceeded);
+        Assert.Equal(0, integrity.Inconclusive);
+        Assert.Empty(integrity.InconclusiveByReason);
+        Assert.Equal(100d, result.OverallAccuracy);
+        var question = Assert.Single(result.QuestionResults);
+        Assert.Equal(JudgeDispatchOutcome.CutOff, question.JudgeDispatches![0].Outcome);
+        Assert.Equal(JudgeDispatchOutcome.Verdict, question.JudgeDispatches[1].Outcome);
+    }
+
+    [Fact]
+    public async Task MaxInconclusive_TerminalCutOff_WithholdsAggregateTypeScoresButRetainsMeasuredQuestions()
+    {
+        using var dataset = Dataset.WithQuestions(2);
+        var judge = new LongMemEvalStructuredJudgeTests.RecordingChatClient(
+            LongMemEvalStructuredJudgeTests.Response("yes"),
+            LongMemEvalStructuredJudgeTests.Response("partial", ChatFinishReason.Length));
+
+        var result = await RunAsync(dataset.Path, judge, new ExternalBenchmarkOptions
+        {
+            MaxInconclusive = new JudgeInconclusiveLimit(0),
+            MaxJudgeRetries = 0
+        });
+
+        Assert.True(result.JudgeIntegrity!.LimitExceeded);
+        var projected = LongMemEvalEvalResultAdapter.ToEvalResult(result, "fixture");
+        Assert.Equal(MeasurementState.NotMeasured, projected.Score.Measurement);
+        var type = Assert.Single(projected.Details.SubResults!);
+        Assert.Equal(MeasurementState.NotMeasured, type.Score.Measurement);
+        Assert.Contains(type.Details.SubResults!, q => q.Score.Measurement == MeasurementState.Measured);
     }
 
     private static async Task<ExternalBenchmarkResult> RunAsync(

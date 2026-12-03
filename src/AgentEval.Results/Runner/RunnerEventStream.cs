@@ -485,7 +485,7 @@ public static class RunnerEventStream
         return true;
     }
 
-    /// <summary>A plan's timeout in seconds: an AEF duration of days, hours and minutes ([ENC-9], <see cref="AefDuration"/>).</summary>
+    /// <summary>A plan's timeout in seconds: an AEF duration of days, hours, minutes and seconds ([ENC-9], <see cref="AefDuration"/>).</summary>
     /// <exception cref="FormatException">Anything else.</exception>
     public static long TimeoutSeconds(string text) => AefDuration.Seconds(text);
 }

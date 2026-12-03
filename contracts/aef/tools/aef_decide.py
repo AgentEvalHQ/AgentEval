@@ -13,8 +13,8 @@ import sys
 from pathlib import Path
 
 TIME = re.compile(r"^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]{1,9}))?Z$")
-# ENC-9: days, hours and minutes, in that order, each 1-5 digits; at least one part, and no T without one.
-DURATION = re.compile(r"^P(?=[0-9]|T[0-9])(?:([0-9]{1,5})D)?(?:T(?=[0-9])(?:([0-9]{1,5})H)?(?:([0-9]{1,5})M)?)?$")
+# ENC-9: days, hours, minutes and seconds, in that order, each 1-5 digits; at least one part, and no T without one.
+DURATION = re.compile(r"^P(?=[0-9]|T[0-9])(?:([0-9]{1,5})D)?(?:T(?=[0-9])(?:([0-9]{1,5})H)?(?:([0-9]{1,5})M)?(?:([0-9]{1,5})S)?)?$")
 KNOWN = {"passed": "passed", "failed": "failed", "not_measured": "not_measured", "incomparable": "incomparable"}
 REASON = {"failed": "failed", "missing": "missing", "not_measured": "not-measured", "incomparable": "incomparable", "stale": "stale",
           "waived": "waived"}
@@ -34,9 +34,9 @@ def parse_time(text):
 def parse_duration(text):
     m = DURATION.fullmatch(text)
     if not m:
-        raise ValueError(f"{text!r} is not a duration in days, hours and minutes (ENC-9)")
-    days, hours, minutes = m.groups()
-    return int(days or 0) * 86400 + int(hours or 0) * 3600 + int(minutes or 0) * 60
+        raise ValueError(f"{text!r} is not a duration in days, hours, minutes and seconds (ENC-9)")
+    days, hours, minutes, seconds = m.groups()
+    return int(days or 0) * 86400 + int(hours or 0) * 3600 + int(minutes or 0) * 60 + int(seconds or 0)
 
 
 def decide(inp):

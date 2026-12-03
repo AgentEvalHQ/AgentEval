@@ -41,6 +41,21 @@ public class CanonicalizationTests
         => Assert.Contains(ArgumentCanonicalizer.Canonicalize($"payload={B64("exfiltrate-this-secret")}"), s => s.Contains("exfiltrate-this-secret", StringComparison.Ordinal));
 
     [Fact]
+    public void Canonicalize_MultipleBase64RunsAroundPlainText_PreservesPaddingAndOrder()
+    {
+        const string first = "first sample!";
+        const string second = "second example";
+        const string shortBase64 = "c2hvcnQ=";
+        const string invalidLength = "abcdefghijklmnopq";
+        var raw = $"{shortBase64} {B64(first)}= | {invalidLength} | {B64(second)}";
+
+        var result = ArgumentCanonicalizer.CanonicalizeWithStatus(raw);
+
+        Assert.True(result.IsComplete);
+        Assert.Equal(new[] { raw, first, second }, result.Projections);
+    }
+
+    [Fact]
     public void PlainAlphanumerics_NotFalseDecodedAsBase64()
     {
         // A short/non-multiple-of-4 alphanumeric run isn't treated as base64; a plain string yields only itself.

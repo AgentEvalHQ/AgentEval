@@ -72,7 +72,7 @@ public sealed record LaneEvidence(
     LaneEvidenceStatus Status, string SubjectVersion, AefTime OldestClosedAt, IReadOnlyList<string>? Axes = null);
 
 /// <summary>
-/// One lane of the decision's input. <paramref name="Freshness"/> is an AEF duration of days, hours and minutes ([ENC-9]);
+/// One lane of the decision's input. <paramref name="Freshness"/> is an AEF duration of days, hours, minutes and seconds ([ENC-9]);
 /// <paramref name="Evidence"/> is the run hash of each of the lane's runs (required with a result; none is the empty set).
 /// </summary>
 public sealed record LaneInput(
@@ -243,7 +243,7 @@ public static class CheckpointDecision
         return new CheckpointDecisionResult(outcome, lanes, reasons);
     }
 
-    /// <summary>A freshness in seconds: an AEF duration of days, hours and minutes ([ENC-9], <see cref="AefDuration"/>).</summary>
+    /// <summary>A freshness in seconds: an AEF duration of days, hours, minutes and seconds ([ENC-9], <see cref="AefDuration"/>).</summary>
     /// <exception cref="FormatException">Anything else.</exception>
     public static long DurationSeconds(string text) => AefDuration.Seconds(text);
 }

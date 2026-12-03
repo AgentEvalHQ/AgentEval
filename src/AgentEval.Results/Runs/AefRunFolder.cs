@@ -284,6 +284,13 @@ public sealed partial class AefRunFolder
     private Stream OpenRead(string path) =>
         new FileStream(FullPath(path), FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
 
+    // For independent bounded ranges of a regular file already listed by this run folder.
+    internal FileStream OpenRandomRead(string path)
+    {
+        Require(path);
+        return new FileStream(FullPath(path), FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.RandomAccess);
+    }
+
     private string FullPath(string path) => Path.Combine(Root, path.Replace('/', Path.DirectorySeparatorChar));
 
     private void Require(string path)

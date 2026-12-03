@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using AgentEval.Results.Integrity;
+using AgentEval.Results.Runs;
 using AgentEval.Results.Suites;
 using AgentEval.Results.Tests.Writing;
 using AgentEval.Results.Writing;
@@ -19,13 +21,14 @@ public sealed class SuiteCompatibilityTests
 
     private static void Write(WriterRun run, SuiteDefinitionManifest? definition, bool aborted = false,
         Action<JsonObject>? alterMetadata = null, Func<AefSuite, AefSuite>? alterSuite = null,
-        bool writeManifest = true, bool seal = true, string? legacyScope = null, bool generated = false)
+        bool writeManifest = true, bool seal = true, string? legacyScope = null, bool generated = false, AefSubject? subject = null)
     {
         var metadata = definition?.Metadata() ?? new JsonObject { ["scope"] = legacyScope };
         alterMetadata?.Invoke(metadata);
         var suite = new AefSuite { Ref = "bench:test", Version = "1", Frozen = definition?.Frozen ?? false, Digest = definition?.SuiteContentDigest };
         var writer = AefRunWriter.Create(run.Dir, WriterRun.Header() with
         {
+            Subject = subject ?? WriterRun.Header().Subject,
             Suite = alterSuite?.Invoke(suite) ?? suite,
             Ext = new JsonObject { ["agenteval.suiteIdentity"] = metadata },
             Execution = new AefExecution { TargetMode = AefTargetMode.Live, Stimulus = generated ? AefStimulus.Generated : AefStimulus.Suite },
@@ -54,6 +57,60 @@ public sealed class SuiteCompatibilityTests
         Assert.Equal(first.RunHash, reader.Read(baseline.Dir, first.RunHash).RunHash);
         Assert.Equal(second.RunHash, (string?)report.ToJson()["candidate"]!["runHash"]);
         File.WriteAllText(candidate.Full("run.json"), "changed after snapshot");
+        Assert.True(new SuiteCompatibilityEvaluator().Compare(first, second).Compatible);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("git:3f2a1c")]
+    [InlineData("v1+build.7")]
+    public void Read_SealedSubjectBinding_PreservesExactVersionAndAbsenceWithoutSuiteFallback(string? version)
+    {
+        using var run = new WriterRun();
+        Write(run, Definition(), subject: new AefSubject { Ref = "workflow:team/release", Kind = AefSubjectKind.Workflow, Version = version });
+        var identity = new SuiteIdentityReader().Read(run.Dir);
+        Assert.Equal("workflow:team/release", identity.SubjectRef);
+        Assert.Equal("workflow", identity.SubjectKind);
+        Assert.Equal(version, identity.SubjectVersion);
+        Assert.Equal("1", identity.SuiteVersion);
+        Assert.Equal(version, (string?)identity.ToJson()["subjectVersion"]);
+        Assert.Equal(identity.SubjectRef, (string?)identity.ToJson()["subjectRef"]);
+        File.AppendAllText(run.Full("run.json"), " ");
+        Assert.Equal(version, identity.SubjectVersion); // The detached verified declaration is immutable.
+        Assert.Throws<FormatException>(() => new SuiteIdentityReader().Read(run.Dir, identity.RunHash));
+    }
+
+    [Fact]
+    public void ReadVerifiedSnapshot_ManifestChangesAfterVerification_RefusesReplacementBytes()
+    {
+        using var run = new WriterRun();
+        Write(run, Definition());
+        var folder = AefRunFolder.Open(run.Dir);
+        var verification = AefRunVerifier.Verify(folder, null, out var documents);
+        Assert.Equal(AefOutcome.Intact, verification.Outcome);
+        Assert.NotNull(documents);
+        var reader = new SuiteIdentityReader();
+        Assert.True(JsonNode.DeepEquals(reader.Read(run.Dir).ToJson(),
+            reader.ReadVerifiedSnapshot(documents, verification, null).ToJson()));
+
+        var path = run.Full("ext/" + SuiteDefinitionManifest.ExtensionFile);
+        var lastWrite = File.GetLastWriteTimeUtc(path);
+        var bytes = File.ReadAllBytes(path);
+        bytes[0] = (byte)' ';
+        File.WriteAllBytes(path, bytes);
+        File.SetLastWriteTimeUtc(path, lastWrite);
+        var error = Assert.Throws<FormatException>(() => reader.ReadVerifiedSnapshot(documents, verification, null));
+        Assert.Contains("sealed definition bytes changed after verification", error.Message);
+    }
+
+    [Fact]
+    public void Compare_SameDefinitionDifferentSubjects_DoesNotClaimSubjectEligibility()
+    {
+        using var baseline = new WriterRun(); using var candidate = new WriterRun();
+        Write(baseline, Definition());
+        Write(candidate, Definition(), subject: new AefSubject { Ref = "agent:other", Kind = AefSubjectKind.Agent, Version = "different" });
+        var reader = new SuiteIdentityReader(); var first = reader.Read(baseline.Dir); var second = reader.Read(candidate.Dir);
+        Assert.NotEqual(first.SubjectRef, second.SubjectRef); Assert.NotEqual(first.SubjectVersion, second.SubjectVersion);
         Assert.True(new SuiteCompatibilityEvaluator().Compare(first, second).Compatible);
     }
 

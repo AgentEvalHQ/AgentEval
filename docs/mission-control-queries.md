@@ -1,5 +1,10 @@
 # Shared Mission Control queries
 
+For bounded recorded gate/result/trial relationships, see the
+[recorded lineage query contract](recorded-lineage-query.md). It preserves sealed
+causality and effective review history separately, with exact source/run/view-time
+bindings and matching `evidence lineage` CLI output.
+
 Scenario `score` and `duration` fields are nullable. A missing score is not zero or a failed result; use
 `measurement` (`not_measured` / `not_applicable`) to explain absence. The run detail page labels these
 states. A recorded zero score or duration remains zero. Legacy numeric scores explicitly marked
@@ -106,6 +111,15 @@ This library supplies shared contracts, evidence pages, verified suite compariso
 ## Verified suite queries
 
 `ISuiteQueryService.Identity(sourceId)` resolves an exact indexed source through `IEvidenceSourceLookup`, checks its persisted root binding against explicitly configured roots, and re-verifies the sealed suite identity against the indexed run hash. Remote callers supply a source ID, never a directory. Unconfigured root IDs appear absent; missing or changed bindings refuse. Unbound historical index rows cannot be used to infer physical locations. Relative paths and ordinary ancestors are checked again at use time. Trusted local storage ownership remains required; these checks are not protection against a hostile filesystem owner replacing entries concurrently.
+
+The detached identity also exposes `SubjectRef`, `SubjectKind` and `SubjectVersion`
+from the same header bytes cached before seal verification. These are exact sealed
+producer declarations, not proof of producer authority. Missing subject versions
+remain null; the reader never substitutes a suite version, an indexed guess or latest.
+Native catalog selectors can explicitly adopt this binding without rereading run.json.
+The GraphQL suite projection exposes the same three optional fields. Suite-definition
+compatibility remains independent of subject eligibility; matching definitions do not
+establish that a checkpoint's exact subject/version has the required evidence.
 
 `Compare(baselineSourceId, candidateSourceId)` reads both verified identities and requires their selections to share an index instance/generation. If that revision changes, the response is StaleCursor/selection-changed and the caller reselects. The service reuses `ISuiteCompatibilityEvaluator`'s strict frozen-definition policy. Available means the comparison executed, not that the suites are compatible. Legacy or missing definitions remain explicitly incompatible. Identity compatibility alone does not establish completeness, matching subjects, comparable scores or statistical significance.
 
@@ -362,3 +376,17 @@ presence/failure and checkpoint anchors. Complete reports preserve the shared
 service data, with only generation-to-string and enum-name transport changes.
 Both fields use the existing GraphQL read-access and HTTP resource limits;
 explanation has an operation cost of 500 and listing 100.
+
+## Run overview for in-process hosts
+
+`IRunOverviewQueryService.Read` accepts an indexed source ID and the exact
+`LineageBinding` obtained from a verified run selection. It returns recorded
+subject, suite and execution facts plus the producer’s summary measurements,
+uncertainty and per-role/model usage. Null metrics, counts and costs retain their
+absence. Importer-supplied header fields remain attributed. Duration uses both
+observed timestamps at AEF precision.
+
+The query checks the allowed source and binding before and after a bounded
+seal-verified read. It returns detached facts without captured content or
+filesystem paths. Existing lineage, result and trace queries continue to own
+effective review, trust, recorded decisions and exact navigation.

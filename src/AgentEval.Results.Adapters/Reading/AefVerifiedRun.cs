@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using AgentEval.Results.Ingestion;
 using AgentEval.Results.Integrity;
 using AgentEval.Results.Runs;
+using AgentEval.Results.Signatures;
 
 namespace AgentEval.Results.Adapters.Reading;
 
@@ -12,7 +13,7 @@ namespace AgentEval.Results.Adapters.Reading;
 public sealed record AefRunReadInfo(string RunId, string SubjectRef, string Integrity, string? RunHash,
     string Status, bool Imported, IReadOnlyList<string> Asserted, string? AbortReason, string ContentCapture)
 {
-    /// <summary>This reader verifies integrity, without applying a signature trust policy.</summary>
+    /// <summary>This projection reports integrity and leaves signer verification to the custody report.</summary>
     public string SignatureTrust => "not_checked";
 }
 
@@ -20,14 +21,19 @@ public sealed record AefRunReadInfo(string RunId, string SubjectRef, string Inte
 internal sealed class AefVerifiedRun : IDisposable
 {
     private readonly AefOwnedSnapshot _snapshot;
-    private AefVerifiedRun(AefOwnedSnapshot snapshot, AefRunFolder folder, AefRunVerification verification)
+    private AefVerifiedRun(AefOwnedSnapshot snapshot, AefRunDocuments documents, AefRunVerification verification)
     {
         _snapshot = snapshot;
-        Folder = folder;
-        Documents = AefRunDocuments.Read(folder);
-        var header = Documents.Run!;
-        Info = new((string)header["runId"]!, (string)header["subject"]!["ref"]!,
-            AefRunVerification.Name(verification.Outcome), verification.RunHash?.Value, Documents.Status ?? "unknown",
+        Folder = documents.Folder;
+        Documents = documents;
+        Info = Describe(documents, verification);
+    }
+
+    internal static AefRunReadInfo Describe(AefRunDocuments documents, AefRunVerification verification)
+    {
+        var header = documents.Run!;
+        return new((string)header["runId"]!, (string)header["subject"]!["ref"]!,
+            AefRunVerification.Name(verification.Outcome), verification.RunHash?.Value, documents.Status ?? "unknown",
             header["imported"] is not null,
             (header["imported"]?["asserted"] as JsonArray)?.Select(x => x!.GetValue<string>()).ToArray() ?? [],
             (string?)header["abortReason"], (string)header["contentCapture"]!);
@@ -38,7 +44,7 @@ internal sealed class AefVerifiedRun : IDisposable
     internal AefRunReadInfo Info { get; }
     internal long Bytes => _snapshot.Bytes;
 
-    internal static AefVerifiedRun Open(string directory, CancellationToken ct = default, long maxBytes = 1L << 30)
+    internal static AefVerifiedRun Open(string directory, CancellationToken ct = default, long maxBytes = 1L << 30, TrustPolicy? policy = null)
     {
         var snapshot = AefOwnedSnapshot.Capture(Path.GetFullPath(directory), new AefStagingOptions
         {
@@ -47,13 +53,13 @@ internal sealed class AefVerifiedRun : IDisposable
         try
         {
             var folder = AefRunFolder.Open(snapshot.FullName);
-            var verification = AefRunVerifier.Verify(folder);
-            if (verification.Outcome == AefOutcome.Invalid)
+            var verification = AefRunVerifier.Verify(folder, new() { Policy = policy }, out var documents);
+            if (verification.Outcome == AefOutcome.Invalid || documents is null)
                 throw new InvalidDataException("Expected: valid AEF evidence. Actual: invalid AEF evidence: " +
                     string.Join(", ", verification.Problems.Select(p => $"{p.Path}: {p.Code}")) +
                     ". Suggestions: verify the original run. Because: invalid evidence cannot establish recorded results.");
             ct.ThrowIfCancellationRequested();
-            return new(snapshot, folder, verification);
+            return new(snapshot, documents, verification);
         }
         catch { snapshot.Dispose(); throw; }
     }

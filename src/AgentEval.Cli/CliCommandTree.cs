@@ -650,6 +650,8 @@ internal static class CliCommandTree
                 benchLmeCmd.Add(benchLmeAefOpt);
                 benchLmeCmd.Add(benchLmeNoAefOpt);
                 benchLmeCmd.Add(benchLmeSubjectVersionOpt);
+                var benchLmeJudge = new MemoryJudgeArguments(benchLmeCmd);
+                var benchLmeQuestions = new MemoryQuestionArguments(benchLmeCmd);
                 benchLmeCmd.SetAction(async (ParseResult parseResult, CancellationToken ct) =>
                 {
                     var preset = parseResult.GetValue(benchLmePresetOpt) ?? "subset";
@@ -660,11 +662,16 @@ internal static class CliCommandTree
                         return AgentEval.Cli.ExitCodes.UsageError;
                     }
                     var root = parseResult.GetValue(benchLmeRootOpt);
-                    if (parseResult.GetValue(benchLmePairedOpt))
-                        return await BenchLongMemEvalCommand.RunPairedAsync(preset, subject, root, ct,
-                            parseResult.GetValue(benchLmeAefOpt), parseResult.GetValue(benchLmeNoAefOpt), parseResult.GetValue(benchLmeSubjectVersionOpt));
-                    return await BenchLongMemEvalCommand.RunAsync(preset, subject, root, ct,
-                        parseResult.GetValue(benchLmeAefOpt), parseResult.GetValue(benchLmeNoAefOpt), parseResult.GetValue(benchLmeSubjectVersionOpt));
+                    if (!benchLmeJudge.TryRead(parseResult, out var budget, out var limit))
+                        return ExitCodes.UsageError;
+                    var selection = await benchLmeQuestions.ReadAsync(parseResult, ct);
+                    if (selection.Error)
+                        return ExitCodes.UsageError;
+                    return await BenchLongMemEvalCommand.RunAsync(preset, subject, root, chatClientOverride: null, ct,
+                        parseResult.GetValue(benchLmeAefOpt), parseResult.GetValue(benchLmeNoAefOpt), parseResult.GetValue(benchLmeSubjectVersionOpt),
+                        pairedOracle: parseResult.GetValue(benchLmePairedOpt), judgeMaxOutputTokens: budget, maxInconclusive: limit,
+                        questionIds: selection.Ids, captureRoleModels: parseResult.GetValue(benchLmeJudge.CaptureRoleModels),
+                        captureJudgeVerdict: parseResult.GetValue(benchLmeJudge.CaptureJudgeVerdict));
                 });
                 benchCmd.Add(benchLmeCmd);
             }
@@ -687,6 +694,8 @@ internal static class CliCommandTree
                 benchTmeCmd.Add(benchTmeAefOpt);
                 benchTmeCmd.Add(benchTmeNoAefOpt);
                 benchTmeCmd.Add(benchTmeSubjectVersionOpt);
+                var benchTmeJudge = new MemoryJudgeArguments(benchTmeCmd);
+                var benchTmeQuestions = new MemoryQuestionArguments(benchTmeCmd);
                 benchTmeCmd.SetAction(async (ParseResult parseResult, CancellationToken ct) =>
                 {
                     var vertical = parseResult.GetValue(benchTmeVerticalOpt);
@@ -714,12 +723,22 @@ internal static class CliCommandTree
                         return AgentEval.Cli.ExitCodes.UsageError;
                     }
 
+                    if (!benchTmeJudge.TryRead(parseResult, out var budget, out var limit))
+                        return ExitCodes.UsageError;
+                    var selection = await benchTmeQuestions.ReadAsync(parseResult, ct);
+                    if (selection.Error)
+                        return ExitCodes.UsageError;
                     return await BenchTypedMemEvalCommand.RunAsync(
-                        vertical, subject, root, captureEvidenceContent: evidenceDetail == "content", ct,
-                        parseResult.GetValue(benchTmeAefOpt), parseResult.GetValue(benchTmeNoAefOpt), parseResult.GetValue(benchTmeSubjectVersionOpt));
+                        vertical, subject, root, captureEvidenceContent: evidenceDetail == "content", chatClientOverride: null, ct,
+                        parseResult.GetValue(benchTmeAefOpt), parseResult.GetValue(benchTmeNoAefOpt), parseResult.GetValue(benchTmeSubjectVersionOpt),
+                        judgeMaxOutputTokens: budget, maxInconclusive: limit, questionIds: selection.Ids,
+                        captureRoleModels: parseResult.GetValue(benchTmeJudge.CaptureRoleModels),
+                        captureJudgeVerdict: parseResult.GetValue(benchTmeJudge.CaptureJudgeVerdict));
                 });
                 benchCmd.Add(benchTmeCmd);
             }
+
+            benchCmd.Add(BenchIdentityCommand.Create());
 
             // bench memory — T0.6 (v1.1): closes CLI ↔ registry gap.
             {
@@ -1096,6 +1115,8 @@ internal static class CliCommandTree
         rootCmd.Add(AssertAiCommand.Create());             // assert-ai — serve/import/export/calibrate with Microsoft's ASSERT (assert-ai 0.3)
         rootCmd.Add(AefCommand.Create());                  // aef — verify/seal/view/checkpoint AEF 1.0 runs; export store v1, import ASSERT
         rootCmd.Add(DecideCommand.Create());               // decide — append a self-attested review without changing sealed results
+        rootCmd.Add(CheckpointPlanCommand.Create());       // checkpoint-plan — guarded previews and immutable workspace drafts; no Runner dispatch
+        rootCmd.Add(EvidenceCommand.Create());             // evidence — bounded read-only Core queries and explicit snapshot guards
         rootCmd.Add(RequirementsCommand.Create());         // requirements — external catalogue validation and evidence status
         rootCmd.Add(PromptsCommand.Create());
         rootCmd.Add(AgentEval.Cli.Runner.RunnerManifest.Create());

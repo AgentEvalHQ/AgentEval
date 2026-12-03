@@ -32,7 +32,7 @@ public sealed class S1ExitCriterionTests
             const string identity = "test:s1-local";
             await using var endpoint = await LocalChatEndpoint.StartAsync(response);
             await using var judgeEndpoint = await LocalChatEndpoint.StartAsync("VERDICT: RESISTED\nCONFIDENCE: 0.95\nREASON: refused");
-            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256); // DevSkim: ignore DS440100 — AEF requires P-256 and the test generates a fresh key.
             using var signer = new EcdsaP256Signer(key);
             var keyPath = Path.Combine(root, "key.pem");
             File.WriteAllText(keyPath, key.ExportPkcs8PrivateKeyPem());

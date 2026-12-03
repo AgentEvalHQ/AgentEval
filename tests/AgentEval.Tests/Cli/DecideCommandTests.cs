@@ -23,6 +23,7 @@ public sealed class DecideCommandTests : IDisposable
     {
         if (Directory.Exists(_directory)) Directory.Delete(_directory, true);
         File.Delete(KeyPath);
+        File.Delete(_directory + ".policy.json");
     }
 
     private void CreateRun(bool seal = true)
@@ -48,6 +49,60 @@ public sealed class DecideCommandTests : IDisposable
         var exit = DecideCommand.Run(_directory, kind, identity, reason, true, output, TextWriter.Null,
             new DecisionClock(), result, requirement, expires, state, keyPath);
         return (exit, output.ToString());
+    }
+
+    [Theory]
+    [InlineData("acknowledge", false)] [InlineData("accept_baseline", false)]
+    [InlineData("acknowledge", true)] [InlineData("accept_baseline", true)]
+    public void Run_AdditionalPlannedKinds_RecordRunOrRequirementWithoutChangingStates(string kind, bool requirement)
+    {
+        CreateRun(); var before = Snapshot();
+        var result = Decide(kind, requirement: requirement ? "REQ-42" : null);
+        Assert.Equal(ExitCodes.Success, result.Exit);
+        var view = EffectiveView.Compute(_directory, DecisionTime, null);
+        Assert.Empty(view.Results); Assert.Empty(view.Reviews); Assert.Empty(view.Waivers);
+        var line = JsonNode.Parse(File.ReadLines(Path.Combine(_directory,"overlays","events.ndjson")).Single())!;
+        Assert.Equal(kind,line["kind"]!.GetValue<string>());
+        foreach (var f in before) Assert.Equal(f.Value,Snapshot()[f.Key]);
+    }
+
+    [Fact]
+    public void Run_PreviewThenExpectedSnapshot_LeavesPreviewUntouchedAndRefusesARepeatedChangedWrite()
+    {
+        CreateRun(); var before = Snapshot(); var output = new StringWriter();
+        Assert.Equal(ExitCodes.Success,DecideCommand.Run(_directory,"approve","reviewer-1","Reviewed",true,output,TextWriter.Null,new DecisionClock(),preview:true));
+        Assert.Equal(before.OrderBy(p=>p.Key),Snapshot().OrderBy(p=>p.Key));
+        var preview = JsonNode.Parse(output.ToString())!; Assert.True(preview["preview"]!.GetValue<bool>()); Assert.Null(preview["eventId"]);
+        var run = preview["runHash"]!.GetValue<string>(); var snapshot = preview["snapshotDigest"]!.GetValue<string>(); var policy = preview["policyDigest"]!.GetValue<string>();
+        Assert.Equal(ExitCodes.Success,DecideCommand.Run(_directory,"approve","reviewer-1","Reviewed",true,TextWriter.Null,TextWriter.Null,new DecisionClock(),expectedRunHash:run,expectedSnapshotDigest:snapshot,expectedPolicyDigest:policy));
+        var recorded = Snapshot();
+        Assert.Equal(ExitCodes.TestFailure,DecideCommand.Run(_directory,"approve","reviewer-1","Reviewed",true,TextWriter.Null,TextWriter.Null,new DecisionClock(),expectedRunHash:run,expectedSnapshotDigest:snapshot,expectedPolicyDigest:policy));
+        Assert.Equal(recorded.OrderBy(p=>p.Key),Snapshot().OrderBy(p=>p.Key));
+    }
+
+    [Fact]
+    public void Run_ChangedPolicyAfterPreview_RefusesWithoutChangingEvidence()
+    {
+        CreateRun(); var before = Snapshot(); var output = new StringWriter();
+        Assert.Equal(ExitCodes.Success,DecideCommand.Run(_directory,"approve","reviewer-1","Reviewed",true,output,TextWriter.Null,new DecisionClock(),preview:true));
+        var preview = JsonNode.Parse(output.ToString())!;
+        using var signer = EcdsaP256Signer.Generate(); var policy = new TrustPolicy([new TrustedKey("reviewer-1",signer.PublicKey)]);
+        var path = _directory + ".policy.json";File.WriteAllText(path,policy.ToJson().ToJsonString());
+        Assert.Equal(ExitCodes.TestFailure,DecideCommand.Run(_directory,"approve","reviewer-1","Reviewed",true,TextWriter.Null,TextWriter.Null,new DecisionClock(),policyPath:path,expectedPolicyDigest:preview["policyDigest"]!.GetValue<string>()));
+        Assert.Equal(before.OrderBy(p=>p.Key),Snapshot().OrderBy(p=>p.Key));
+    }
+
+    [Fact]
+    public void Run_TrustedSignedRequirementWaiver_ReportsActualVerifiedIdentityAndScopedAuthority()
+    {
+        CreateRun();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256); // DevSkim: ignore DS440100 — AEF requires P-256 and the test generates a fresh key.
+        File.WriteAllText(KeyPath,key.ExportPkcs8PrivateKeyPem());
+        var policy = new TrustPolicy([new TrustedKey("reviewer-1",PublicKeyInfo.FromPem(key.ExportSubjectPublicKeyInfoPem()),["requirements:waive:REQ-42"])]);
+        var path = _directory + ".policy.json";File.WriteAllText(path,policy.ToJson().ToJsonString());var output = new StringWriter();
+        Assert.Equal(ExitCodes.Success,DecideCommand.Run(_directory,"waive","reviewer-1","Reviewed",true,output,TextWriter.Null,new DecisionClock(),requirement:"REQ-42",expires:"2026-10-14T12:00:00Z",keyPath:KeyPath,policyPath:path));
+        var receipt = JsonNode.Parse(output.ToString())!;Assert.True(receipt["identityVerified"]!.GetValue<bool>());Assert.True(receipt["requirementWaiverAuthorized"]!.GetValue<bool>());
+        Assert.Equal("signed",receipt["verifiedAssurance"]!.GetValue<string>());Assert.DoesNotContain("PRIVATE KEY",output.ToString());Assert.DoesNotContain(KeyPath,output.ToString());
     }
 
     [Fact]

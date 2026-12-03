@@ -22,6 +22,13 @@ public sealed record AefComparisonRun(
     /// <summary>The recorded abort reason, including unknown completion for partial legacy imports.</summary>
     public string? AbortReason { get; init; }
 
+    /// <summary>Exact selected result links and recorded trial counts; benchmark summary observations may have no result ID.</summary>
+    public IReadOnlyDictionary<string, AefComparisonObservation> Observations { get; init; } = new Dictionary<string, AefComparisonObservation>();
+    /// <summary>Directly linked repeat samples and producer-reported intervals, read from the same verified snapshot.</summary>
+    public IReadOnlyDictionary<string, AefComparisonTrialPopulation> TrialPopulations { get; init; } = new Dictionary<string, AefComparisonTrialPopulation>();
+    /// <summary>Operational evidence for exactly the selected results. Benchmark summaries have no case operations.</summary>
+    public IReadOnlyDictionary<string, AefComparisonOperations> Operations { get; init; } = new Dictionary<string, AefComparisonOperations>();
+
     /// <summary>Compares recorded scenario facts and the numeric meaning of each selected metric.</summary>
     public RunComparison CompareTo(AefComparisonRun candidate, bool strict = false)
     {
@@ -39,7 +46,19 @@ public sealed record AefComparisonRun(
                     left is null ? null : JsonSerializer.Serialize(left),
                     right is null ? null : JsonSerializer.Serialize(right),
                     "A score delta requires the same recorded metric identity, kind, direction, scale and unit.");
-                return s with { Axes = [.. s.Axes, axis] };
+                var axes = new List<ComparabilityAxis>(s.Axes) { axis };
+                var aRepeated = Observations.GetValueOrDefault(s.ScenarioId)?.Trials is not null;
+                var bRepeated = candidate.Observations.GetValueOrDefault(s.ScenarioId)?.Trials is not null;
+                if (aRepeated || bRepeated)
+                {
+                    var a = TrialPopulations.GetValueOrDefault(s.ScenarioId)?.ScoreAggregation;
+                    var b = candidate.TrialPopulations.GetValueOrDefault(s.ScenarioId)?.ScoreAggregation;
+                    var aggregation = a is null && b is null ? ComparabilityAxisState.Unpinned
+                        : a is not null && b is not null && a == b ? ComparabilityAxisState.Match : ComparabilityAxisState.Mismatch;
+                    axes.Add(new("trialScoreAggregation", aggregation, a, b,
+                        "Repeated score deltas require the same recorded score aggregation; an absent aggregation is not inferred from the displayed scalar."));
+                }
+                return s with { Axes = axes };
             }).ToList(),
         };
     }
@@ -47,6 +66,9 @@ public sealed record AefComparisonRun(
 
 /// <summary>The numeric meaning of a selected AEF score; absent bounds denote the declared unbounded scale.</summary>
 public sealed record AefComparisonMetric(string Id, string Kind, string Direction, double? Minimum, double? Maximum, string? Unit);
+
+/// <summary>Sealed observation provenance. Null trials means no repeat count was recorded, not one independent sample.</summary>
+public sealed record AefComparisonObservation(string CaseId, string? ResultId, string? Path, string State, long? Trials, long? PassedTrials);
 
 /// <summary>Reads comparison observations from AEF evidence after protocol verification.</summary>
 public interface IAefComparisonReader
@@ -95,11 +117,29 @@ public sealed partial class AefComparisonReader : IAefComparisonReader
             metrics.Add(scenarios[i].Id, new(id, (string)metric["kind"]!, (string)metric["direction"]!,
                 AefNode.Number(scale?["min"]), AefNode.Number(scale?["max"]), AefNode.String(metric["unit"])));
         }
+        var trials = documents.Results.Objects.Select(entry => entry.Value).Where(line => line["trial"] is not null)
+            .ToLookup(line => (AefNode.String(line["caseId"]), AefNode.String(line["path"])));
+        var plannedTrials = RecordedCount(documents.Run?["suite"]?["executionPolicy"]?["trialsPerCase"]);
         return new(scenarios, run.Info.Integrity, run.Info.RunHash, run.Info.Status, run.Info.Imported, metrics)
         {
+            TrialPopulations = TrialPopulations(selectedLines, trials, plannedTrials),
+            Operations = OperationsFor(selectedLines, trials, plannedTrials),
             Asserted = run.Info.Asserted,
             AbortReason = run.Info.AbortReason,
+            Observations = selectedLines.Select((line, i) => new KeyValuePair<string, AefComparisonObservation>(scenarios[i].Id,
+                new((string)line["caseId"]!, (string?)line["resultId"], (string?)line["path"], (string)line["state"]!,
+                    RecordedCount(line["trials"]?["n"]), RecordedCount(line["trials"]?["passed"]))))
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
         };
+    }
+
+    private static long? RecordedCount(JsonNode? node)
+    {
+        if (node is null) return null;
+        var value = AefNode.Number(node);
+        if (value is null || value < 0 || value > 9007199254740991L || Math.Truncate(value.Value) != value)
+            throw Bad("recorded trial count is not a nonnegative safe integer");
+        return (long)value.Value;
     }
 
     private static ScenarioResult Project(JsonObject line)

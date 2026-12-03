@@ -39,3 +39,24 @@ regardless of the content-capture setting. Existing benchmark scores and labels 
 
 The native composite adapter accepts detached `SummaryExt` diagnostics from producers and reserves
 `agenteval.bench` for its own benchmark summary. A producer cannot override that reserved field.
+
+## Optional judge integrity
+
+With a judge budget override or inconclusive limit, `summary.json.ext["agenteval.memoryJudgeIntegrity"]`
+contains the result of the per-arm integrity check. It includes initial output budget, applicable
+question count, measured outcome counts, agent failures, unrun questions and final inconclusive
+reason counts. `limitExceeded` identifies a run whose aggregate accuracy has been withheld.
+Recovered attempts appear only on the question's dispatch list, under
+`ext["agenteval.memoryJudgeDispatches"]` in `results.ndjson`. Dispatches are ordered and carry
+the logical attempt index, output budget and outcome code. No question, answer or raw judge text
+is copied into either extension.
+
+With `--capture-role-models`, `summary.json.ext["agenteval.memoryRoleModels"]` carries separate
+`answer` and `judge` model metadata. These values are captured at the beginning of the run.
+They describe declared or client-advertised identities. Per-request provider usage is outside
+this extension.
+
+`--capture-judge-verdict` adds a versioned terminal observation at
+`ext["agenteval.memoryJudgeVerdict"]` in each judged result line. It records the parser contract,
+rubric, terminal state, and any recognized typed outcome, discriminator, or auxiliary counts.
+An unusable verdict carries a safe reason code. This extension works with AEF content capture off.

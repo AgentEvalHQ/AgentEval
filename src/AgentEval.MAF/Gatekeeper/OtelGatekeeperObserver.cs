@@ -38,6 +38,7 @@ public sealed class OtelGatekeeperObserver : IGatekeeperObserver
 
         if (activity is not null)
         {
+            activity.SetTag("agenteval.span.role", "GATEKEEPER");
             activity.SetTag("agenteval.gatekeeper.reference_id", evidence.ReferenceId);
             activity.SetTag("agenteval.gatekeeper.stage", evidence.Stage);
             activity.SetTag("agenteval.gatekeeper.policy", evidence.Policy);

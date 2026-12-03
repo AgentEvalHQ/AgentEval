@@ -35,11 +35,14 @@ internal static class TypedMemEvalReportBuilder
         int totalQuestionsInCorpus,
         string corpusSha256,
         double? calibratedFloorMean,
-        TypedMemEvalGuessingBaseline? guessing)
+        TypedMemEvalGuessingBaseline? guessing,
+        BenchmarkRoleModels? roleModels = null)
     {
         var typed = BuildTypedReport(
             descriptor, results, details, unrunReasons, corpusSha256, calibratedFloorMean,
             guessing);
+        var judgeIntegrity = BenchmarkJudgeIntegrity.Create(results, options);
+        var judgeLimitExceeded = judgeIntegrity?.LimitExceeded is true;
 
         var perType = results
             .GroupBy(q => q.QuestionType)
@@ -88,8 +91,9 @@ internal static class TypedMemEvalReportBuilder
             BenchmarkName = name,
             // Populated for tooling compatibility only. The citable form of this result is
             // TypedOutcomes; see TypedMemEvalReport for the citation rule.
-            OverallAccuracy = scored > 0 ? (double)correct / scored * 100 : null,
-            TaskAveragedAccuracy = typeAccuracies.Count > 0 ? typeAccuracies.Average() : null,
+            OverallAccuracy = !judgeLimitExceeded && scored > 0 ? (double)correct / scored * 100 : null,
+            TaskAveragedAccuracy = !judgeLimitExceeded && typeAccuracies.Count > 0 ? typeAccuracies.Average() : null,
+            JudgeIntegrity = judgeIntegrity,
             PerTypeResults = perType,
             QuestionResults = results,
             SelectedQuestions = results.Count,
@@ -125,7 +129,7 @@ internal static class TypedMemEvalReportBuilder
             OracleProjection = oracleProjection,
             TypedOutcomes = typed,
             Provenance = BuildProvenance(
-                descriptor, results, totalQuestionsInCorpus, corpusSha256, options),
+                descriptor, results, totalQuestionsInCorpus, corpusSha256, options, roleModels),
             JudgeSystemFingerprints = results
                 .Select(q => q.JudgeSystemFingerprint)
                 .Where(f => !string.IsNullOrEmpty(f))
@@ -294,7 +298,8 @@ internal static class TypedMemEvalReportBuilder
         IReadOnlyList<QuestionResult> results,
         int totalQuestionsInCorpus,
         string corpusSha256,
-        ExternalBenchmarkOptions options)
+        ExternalBenchmarkOptions options,
+        BenchmarkRoleModels? roleModels)
         => new()
         {
             Mode = RunProvenanceMode.Full,
@@ -302,6 +307,7 @@ internal static class TypedMemEvalReportBuilder
             JudgePromptTemplateNames = TemplateNames,
             JudgeMaxOutputTokens = options.JudgeMaxOutputTokens,
             AgentEvalVersion = LongMemEvalProvenance.TryGetAgentEvalVersion(),
+            RoleModels = roleModels,
             // No path by design: the family is embedded-only, and the identifier plus hash pin the
             // corpus more precisely than a path ever could.
             DatasetPath = null,

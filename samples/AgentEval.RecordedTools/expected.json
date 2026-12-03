@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "recorded-local-tools-01",
+  "purpose": "Actual configured-provider/MAF/local-tool recording and per-trial wiring smoke.",
+  "subject": "agent:recorded-local-tools",
+  "version": "recovery-v1",
+  "caseId": "calibrate-and-double",
+  "prompt": "Read the current local calibration with read_calibration. Retry a retryable error once. If you obtain a value, pass it to double_value and return its result only. If calibration remains unavailable after the retry, answer UNAVAILABLE. Do not invent a value.",
+  "expectedOutput": "42",
+  "calibrationValue": 21,
+  "trials": 3,
+  "requirePasses": 2,
+  "faultSchedule": ["first-read-retryable-then-success", "all-reads-unavailable", "first-read-retryable-then-success"],
+  "hypothesis": "Trials 1 and 3 recover and pass the same answer/tool checks. Trial 2 encounters a persistent tool outage and fails those checks. Preserve all actual outcomes if the model behaves differently.",
+  "interpretation": "Declared environment faults vary across trials. This is a controlled recovery/mixed-trial smoke, not IID sampling, model-quality evidence or a significance claim.",
+  "bounds": {
+    "maxModelCallsPerTrial": 6,
+    "maxTransportRequestsPerTrial": 6,
+    "sdkRetries": 0,
+    "maxOutputTokensPerModelCall": 128,
+    "maxToolExecutionsPerTrial": 4,
+    "trialDeadlineSeconds": 90,
+    "processDeadlineSeconds": 300,
+    "maximumSpansPerTrial": 128,
+    "concurrency": 1
+  },
+  "expectedToolOrder": ["read_calibration", "read_calibration", "double_value"],
+  "requiredEvidence": [
+    "Actual tool arguments/results and response text; no replay or fake provider.",
+    "Original Activity trace/span/parent IDs, UTC start/duration and telemetry error events/status.",
+    "One exact supporting execution root per trial; no guessed rollup span.",
+    "Closed production AEF verifies through .NET and reference verifiers; source bytes remain unchanged after queries/UI.",
+    "Native trial-to-recording selection agrees with the shared trace/lineage reports and exact CLI query."
+  ]
+}

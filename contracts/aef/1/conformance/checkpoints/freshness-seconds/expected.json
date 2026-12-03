@@ -1,10 +1,12 @@
 {
   "kind": "checkpoint",
   "schema": "checkpoint",
-  "writer": "invalid",
-  "reader": "invalid",
+  "writer": "valid",
+  "reader": "valid",
   "rules": [
-    "ENC-9"
+    "ENC-9",
+    "CKP-3"
   ],
-  "why": "a duration has no seconds"
+  "why": "exact whole seconds, without rounding to minutes",
+  "problems": []
 }

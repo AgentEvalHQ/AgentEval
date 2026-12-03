@@ -208,10 +208,20 @@ public sealed class NothingMeasuredAggregationCensusTests
         ["AgentEval.Output.ExecutionSummary"] = "trace record of one execution: counts, and a cost that is null when not priced",
 
         // Results.Adapters
+        ["AgentEval.Results.Adapters.Comparison.AefComparisonCaptureException"] = "path-free evidence capture refusal with a code",
         ["AgentEval.Results.Adapters.Comparison.AefComparisonMetric"] = "metric identity/scale descriptor; no measured value or aggregation (CompareAefTests metric-meaning refusal)",
+        ["AgentEval.Results.Adapters.Comparison.AefComparisonObservation"] = "one selected result's recorded state and denominators",
+        ["AgentEval.Results.Adapters.Comparison.AefComparisonOperationalMeasure"] = "DTO carrying a nullable operational value and explicit population coverage",
+        ["AgentEval.Results.Adapters.Comparison.AefComparisonOperations"] = "pairs the recorded duration and cost observations projected by AefComparisonReader",
         ["AgentEval.Results.Adapters.Comparison.AefComparisonReader"] = "verified projection of recorded observations; absent states keep null scores (AefBenchmarkComparisonTests measurement controls)",
+        ["AgentEval.Results.Adapters.Comparison.AefComparisonReportedInterval"] = "bounds and level recorded by the producer for a selected run",
         ["AgentEval.Results.Adapters.Comparison.AefComparisonRun"] = "CompareTo delegates score arithmetic to RunComparison (row B-4), adding only tested metric-compatibility axes",
+        ["AgentEval.Results.Adapters.Comparison.AefComparisonTrial"] = "one trial's recorded state and nullable score",
+        ["AgentEval.Results.Adapters.Comparison.AefComparisonTrialPopulation"] = "declared trial roster and any reported interval; input to the calculator",
+        ["AgentEval.Results.Adapters.Comparison.BoundedAefComparisonReader"] = "checks and reads an owned evidence snapshot using AefComparisonReader",
+        ["AgentEval.Results.Adapters.Comparison.CapturedAefComparison"] = "pairs the captured run and suite identity with its file byte count",
         ["AgentEval.Results.Adapters.Native.AefBenchmarkComparison"] = "encodes an existing benchmark EvalResult, never a probe-derived score (AefBenchmarkComparisonTests absent/measured and no-aggregate controls)",
+        ["AgentEval.Results.Adapters.Native.AefEvalComparisonPolicy"] = "declared comparison policy digest and instrument identity",
 
         // Evals.Agentic
         ["AgentEval.Evals.Agentic.Process.ToolCallAccuracyAggregateEval"] = "wraps a CompositeEval with WeightedSum (rows A1)",
@@ -227,6 +237,9 @@ public sealed class NothingMeasuredAggregationCensusTests
         ["AgentEval.MAF.Gatekeeper.GateReplayComparison"] = "count: verdicts that differ between two gate configurations on the same traffic",
 
         // Memory
+        ["AgentEval.Memory.External.Identity.IdentityExposureSummary"] = "DTO of IdentityBenchmark (row B-12); no rate without known exposure observations",
+        ["AgentEval.Memory.External.Identity.IdentityRunResult"] = "run DTO of IdentityBenchmark (row B-12); carries the summary",
+        ["AgentEval.Memory.External.Identity.IdentitySummary"] = "cohort DTO of IdentityBenchmark (row B-12); no accuracy without a measured result",
         ["AgentEval.Memory.External.LongMemEval.LongMemEvalPentagonMapper"] = "averages only the types that have an accuracy; an axis with none is left out",
         ["AgentEval.Memory.External.Models.ExternalBenchmarkResult"] = "DTO: OverallAccuracy is null when nothing was scored (row B-11)",
         ["AgentEval.Memory.External.Models.ExternalJudgmentResult"] = "one judgment: Correct and RawScore are null when the judge gave none",

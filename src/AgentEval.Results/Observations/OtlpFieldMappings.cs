@@ -8,11 +8,24 @@ namespace AgentEval.Results.Observations;
 
 internal static class OtlpFieldMappings
 {
-    internal sealed record Mapping(string Target, string Profile, bool Count = false);
+    internal sealed record Mapping(string Target, string Profile, bool Count = false, long? Maximum = null)
+    {
+        // Content filtering and normalization must agree on valid structural values.
+        internal string? Issue(OtlpValue value)
+        {
+            if (!Count)
+                return value is OtlpValue.Text text
+                    ? string.IsNullOrWhiteSpace(text.Value) ? "empty-string" : null : "expected-string";
+            if (value is not OtlpValue.Integer number) return "expected-integer";
+            if (Maximum is { } maximum && (number.Value < 0 || number.Value > maximum)) return "out-of-range";
+            return number.Value < 0 ? "negative-count" : null;
+        }
+    }
     private const string GenAi = "otel-genai-1.37.0-fields/1";
     private const string Legacy = "genai-legacy-aliases/1";
     private const string OpenInference = "openinference-2026-10-14/1";
     private const string Vercel = "vercel-ai-legacy-2026-10-14/1";
+    private const string AgentEval = "agenteval-trace-measurements/1";
     internal static readonly ImmutableDictionary<string, Mapping> SpanMappings = new Dictionary<string, Mapping>(StringComparer.Ordinal)
     {
         ["gen_ai.operation.name"] = new("operation", GenAi),
@@ -50,7 +63,18 @@ internal static class OtlpFieldMappings
         ["ai.usage.promptTokens"] = new("tokens.input", Vercel, true),
         ["ai.usage.completionTokens"] = new("tokens.output", Vercel, true),
         ["ai.toolCall.name"] = new("tool.name", Vercel),
-        ["ai.toolCall.id"] = new("tool.call.id", Vercel)
+        ["ai.toolCall.id"] = new("tool.call.id", Vercel),
+        ["agenteval.span.role"] = new("span.role", AgentEval),
+        [OtlpSpanDetailLevels.AttributeName] = new(OtlpSpanDetailLevels.FieldName, OtlpSpanDetailLevels.Profile, true, 4),
+        ["agenteval.cost.nano_usd"] = new("cost.nano_usd", AgentEval, true),
+        ["agenteval.cost.basis"] = new("cost.basis", AgentEval),
+        ["agenteval.turn.index"] = new("turn.index", AgentEval, true),
+        ["agenteval.time_to_first_token_ns"] = new("ttft.nanoseconds", AgentEval, true),
+        ["agenteval.gatekeeper.action"] = new("runtime.action", AgentEval),
+        ["agenteval.gatekeeper.stage"] = new("runtime.stage", AgentEval),
+        ["agenteval.gatekeeper.policy"] = new("runtime.policy", AgentEval),
+        ["agenteval.gatekeeper.reference_id"] = new("runtime.reference_id", AgentEval),
+        ["agenteval.gatekeeper.severity"] = new("runtime.severity", AgentEval)
     }.ToImmutableDictionary(StringComparer.Ordinal);
     internal static readonly ImmutableDictionary<string, Mapping> ResourceMappings = new Dictionary<string, Mapping>(StringComparer.Ordinal)
     {

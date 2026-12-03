@@ -106,9 +106,19 @@ public static class AefRunVerifier
 
     /// <summary>Verifies a run folder already listed.</summary>
     /// <exception cref="IOException">A file cannot be read.</exception>
-    public static AefRunVerification Verify(AefRunFolder folder, AefVerifyOptions? options = null)
+    public static AefRunVerification Verify(AefRunFolder folder, AefVerifyOptions? options = null) =>
+        Verify(folder, options, out _);
+
+    // A consumer of the same owned snapshot can project the documents already read for verification.
+    internal static AefRunVerification Verify(AefRunFolder folder, AefVerifyOptions? options, out AefRunDocuments? documents) =>
+        Verify(folder, options, out documents, null);
+
+    // Preloaded documents allow an existing structural budget to run first and must come from the same owned folder.
+    internal static AefRunVerification Verify(AefRunFolder folder, AefVerifyOptions? options, out AefRunDocuments? documents,
+        AefRunDocuments? preloaded)
     {
         ArgumentNullException.ThrowIfNull(folder);
+        documents = null;
         options ??= new AefVerifyOptions();
         var signedByNone = options.Policy is null ? null : (IReadOnlyList<string>)[];
         var anchoredNot = options.Anchors is null ? (bool?)null : false;
@@ -119,7 +129,9 @@ public static class AefRunVerifier
         }
 
         var problems = new HashSet<AefProblem>(folder.PathProblems);
-        var documents = AefRunDocuments.Read(folder);
+        if (preloaded is not null && !ReferenceEquals(preloaded.Folder, folder))
+            throw new ArgumentException("Preloaded run documents must belong to the verified folder.", nameof(preloaded));
+        documents = preloaded ?? AefRunDocuments.Read(folder);
         problems.UnionWith(documents.Problems);
 
         // [OVL-10]: which blobs authorized redactions withhold, from the verified batches of the chain.

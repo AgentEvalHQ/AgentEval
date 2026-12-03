@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 AgentEval Contributors
 
+using System.Text.Json.Serialization;
 using AgentEval.Memory.External.Models;
 
 namespace AgentEval.Memory.External.TypedMemEval;
@@ -33,8 +34,18 @@ namespace AgentEval.Memory.External.TypedMemEval;
 /// </remarks>
 public sealed class TypedMemEvalOptions
 {
+    private IReadOnlyList<string>? _questionIds;
+
     /// <summary>Maximum questions to run; null runs the whole corpus.</summary>
     public int? MaxQuestions { get; init; }
+
+    /// <summary>Exact question IDs in execution order. Null uses the usual sampling path.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? QuestionIds
+    {
+        get => _questionIds;
+        init => _questionIds = value is null ? null : Array.AsReadOnly(value.ToArray());
+    }
 
     /// <summary>Seed for reproducible question selection. Null selects non-deterministically.</summary>
     /// <remarks>
@@ -111,7 +122,26 @@ public sealed class TypedMemEvalOptions
     /// differing only in this number are not comparable, and that has to be visible rather than
     /// inferred.
     /// </remarks>
-    public int JudgeMaxOutputTokens { get; init; } = 1500;
+    public int JudgeMaxOutputTokens { get; init; } = DefaultJudgeMaxOutputTokens;
+
+    /// <summary>Output-token budget used by default for every TypedMemEval judge attempt.</summary>
+    public const int DefaultJudgeMaxOutputTokens = 1500;
+
+    /// <summary>Records the budget and content-free disposition of each judge client dispatch. Defaults to off.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CaptureJudgeDispatches { get; init; }
+
+    /// <summary>Record the terminal, content-free judge verdict in question results.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CaptureJudgeVerdict { get; init; }
+
+    /// <summary>Records client-reported model identity by answer and judge role.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CaptureRoleModels { get; init; }
+
+    /// <summary>Opt-in count or percentage limit on judge-inconclusive questions. Enables dispatch capture.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JudgeInconclusiveLimit? MaxInconclusive { get; init; }
 
     /// <summary>Retries after the first judge attempt, 0–3.</summary>
     public int MaxJudgeRetries { get; init; } = 1;
@@ -138,6 +168,8 @@ public sealed class TypedMemEvalOptions
     /// <summary>Validates the façade's own bounds before anything downstream runs.</summary>
     public void Validate()
     {
+        ExternalBenchmarkOptions.ValidateExactSelection(QuestionIds, MaxQuestions.HasValue || RandomSeed.HasValue);
+        MaxInconclusive?.Validate();
         if (MaxQuestions is < 0)
             throw new ArgumentOutOfRangeException(nameof(MaxQuestions), MaxQuestions, "MaxQuestions must be non-negative.");
         if (!Enum.IsDefined(HistoryInjectionMode))
@@ -170,6 +202,7 @@ public sealed class TypedMemEvalOptions
         return new ExternalBenchmarkOptions
         {
             MaxQuestions = MaxQuestions,
+            QuestionIds = QuestionIds,
             RandomSeed = RandomSeed,
             StratifiedSampling = true,
             PreserveSessionBoundaries = true,
@@ -185,6 +218,10 @@ public sealed class TypedMemEvalOptions
             JudgeVerdictProtocol = JudgeVerdictProtocol.StructuredJson,
             JudgeTemperature = JudgeTemperature,
             JudgeMaxOutputTokens = JudgeMaxOutputTokens,
+            CaptureJudgeDispatches = CaptureJudgeDispatches,
+            CaptureJudgeVerdict = CaptureJudgeVerdict,
+            CaptureRoleModels = CaptureRoleModels,
+            MaxInconclusive = MaxInconclusive,
             MaxJudgeRetries = MaxJudgeRetries,
             JudgeFailurePolicy = JudgeFailurePolicy,
             JudgeEvidenceMode = JudgeEvidenceMode,

@@ -42,6 +42,10 @@ public sealed record ZeroEventBound(
 /// </remarks>
 public static class ExactTests
 {
+    // The same ascending sums previously recomputed inside every tail term. Cache their exact double results;
+    // otherwise a repeated-trial interval performs O(n^2) logarithms within each bisection step.
+    private static readonly double[] LogFactorials = BuildLogFactorials();
+
     /// <summary>The significance level this namespace uses when a caller does not name one.</summary>
     public const double DefaultAlpha = 0.05;
 
@@ -240,6 +244,7 @@ public static class ExactTests
         for (int i = 0; i < 200; i++)
         {
             double mid = (lo + hi) / 2.0;
+            if (mid == lo || mid == hi) break; // Adjacent doubles: further steps cannot refine the result.
             if (f(mid) < 0.0) lo = mid; else hi = mid;
         }
 
@@ -257,13 +262,18 @@ public static class ExactTests
 
         if (n <= 1000)
         {
-            double sum = 0.0;
-            for (int i = 2; i <= n; i++) sum += Math.Log(i);
-            return sum;
+            return LogFactorials[n];
         }
 
         double x = n + 1.0;
         return ((x - 0.5) * Math.Log(x)) - x + (0.5 * Math.Log(2.0 * Math.PI))
              + (1.0 / (12.0 * x)) - (1.0 / (360.0 * x * x * x));
+    }
+
+    private static double[] BuildLogFactorials()
+    {
+        var values = new double[1001];
+        for (var i = 2; i < values.Length; i++) values[i] = values[i - 1] + Math.Log(i);
+        return values;
     }
 }

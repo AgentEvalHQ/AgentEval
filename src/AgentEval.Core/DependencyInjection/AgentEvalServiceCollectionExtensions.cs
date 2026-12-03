@@ -36,6 +36,7 @@ public static class AgentEvalServiceCollectionExtensions
 
         // Register core utilities as singletons (stateless)
         services.TryAddSingleton<IStatisticsCalculator, DefaultStatisticsCalculator>();
+        services.TryAddSingleton<IComparisonUncertaintyCalculator, ComparisonUncertaintyCalculator>();
         services.TryAddSingleton<IToolUsageExtractor, DefaultToolUsageExtractor>();
         services.TryAddSingleton<Prompts.IJudgePromptResolver, Prompts.JudgePromptResolver>();
 

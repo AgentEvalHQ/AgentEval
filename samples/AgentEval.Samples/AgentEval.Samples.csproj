@@ -56,6 +56,7 @@
 
   <ItemGroup>
     <!-- The expected exit code of every sample run offline, read next to the binary by OfflineSampleCheck. -->
+    <Compile Include="..\..\src\AgentEval.Cli\Infrastructure\IdentityEvidence.cs" Link="MemoryEvaluation\IdentityEvidence.cs" />
     <None Include="offline-check-expected.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Update="PromptPacks\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

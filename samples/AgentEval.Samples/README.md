@@ -27,7 +27,7 @@ cd samples/AgentEval.Samples
 dotnet run
 ```
 
-The interactive menu organises samples into **groups (A–P, then R; Q quits the menu)**. Select a group letter, then a sample number.
+The interactive menu organises samples into **groups A–P and R–T**. Select a group letter, then a sample number. Press Q to quit.
 You can also run a specific sample directly from the command line by its **legacy index** (1-based across the flat sample list, A1=1, A7=7, B1=8, …):
 
 ```bash
@@ -181,6 +181,8 @@ keeps each sample's output (by default under the system temp folder). CI runs it
 | 9 | **Run Single Benchmark** | Pick Quick/Standard/Full, run, save baseline, view report | Yes | 8 min |
 | 10 | **LongMemEval Baseline Repro** | Reproduce the GPT-4o paper baseline (TextBlob mode) | Yes | 20 min |
 | 11 | **TypedMemEval Baseline** | A score beside its chance floor, its own condition's ceiling (V8), and what a *retrieving* system faces — no aggregate score | Yes | 10 min |
+
+See [T1 Identity Benchmark](#t--identity-evaluation) for identity attribution and forbidden facts in the reader's context.
 
 ### H — Benchmarks  ★ JSON + HTML (+ PDF) for every registered family
 
@@ -431,6 +433,18 @@ dotnet run -- 111
 ```
 
 The [shipped Swedish pack](PromptPacks/sv-SE/README.md) is a transport and configuration example, not a semantic calibration claim. See [prompt authoring](../../docs/judge-prompt-packs.md) for supported families, overrides, retry messages and real-data calibration.
+
+### T — Identity Evaluation
+
+Run the same namesake question under two context policies and export JSON, HTML, PDF, and sealed AEF. Use a configured chat provider or append `--mock` to run offline.
+
+```bash
+dotnet run -- --sample IdentityBenchmarkDemo
+dotnet run -- --sample IdentityBenchmarkDemo --mock --preset pilot
+dotnet run -- 112 --mock  # Identity Benchmark (T1)
+```
+
+The pilot runs 30 questions per arm with scripted reader and judge replies. The benchmark selects and records the reader context for each question. The sample prints the export paths and a command to verify each AEF run. [Identity benchmark guide](../../docs/benchmarks/identity/getting-started.md)
 
 ## Prerequisites
 

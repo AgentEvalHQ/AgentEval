@@ -88,8 +88,8 @@ public sealed partial class SuiteQueryGraphQLTests : IDisposable
         using var json = await Read(client, $$"""
             { evidenceSuiteComparison(baselineSourceId:"{{baseline}}",candidateSourceId:"{{candidate}}") {
               state code data { compatible reason description
-                baseline { sourceId indexInstanceId indexGeneration runHash runId runStatus scope suiteRef suiteVersion contentDigest definitionDigest frozen }
-                candidate { sourceId indexInstanceId indexGeneration runHash runId runStatus scope suiteRef suiteVersion contentDigest definitionDigest frozen } } } }
+                baseline { sourceId indexInstanceId indexGeneration runHash runId runStatus scope suiteRef suiteVersion contentDigest definitionDigest frozen subjectRef subjectKind subjectVersion }
+                candidate { sourceId indexInstanceId indexGeneration runHash runId runStatus scope suiteRef suiteVersion contentDigest definitionDigest frozen subjectRef subjectKind subjectVersion } } } }
             """);
         var outcome = json.RootElement.GetProperty("data").GetProperty("evidenceSuiteComparison");
         Assert.Equal("AVAILABLE", outcome.GetProperty("state").GetString());
@@ -105,7 +105,7 @@ public sealed partial class SuiteQueryGraphQLTests : IDisposable
         Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(data.GetRawText())), "Complete suite comparison must match the direct service.");
         using var identityResponse = await Read(client, $$"""
             { evidenceSuite(sourceId:"{{baseline}}") { state code data {
-              sourceId indexInstanceId indexGeneration runHash runId runStatus scope suiteRef suiteVersion contentDigest definitionDigest frozen } } }
+              sourceId indexInstanceId indexGeneration runHash runId runStatus scope suiteRef suiteVersion contentDigest definitionDigest frozen subjectRef subjectKind subjectVersion } } }
             """);
         var identity = factory.Services.GetRequiredService<ISuiteQueryService>().Identity(baseline);
         Assert.True(JsonNode.DeepEquals(IdentityJson(identity.Data!), JsonNode.Parse(identityResponse.RootElement
@@ -118,6 +118,23 @@ public sealed partial class SuiteQueryGraphQLTests : IDisposable
         using var schema = await Read(client, "{ __type(name:\"SuiteIdentityView\") { fields { name } } }");
         var fields = schema.RootElement.GetProperty("data").GetProperty("__type").GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("name").GetString()).ToArray();
         Assert.DoesNotContain("directory", fields); Assert.DoesNotContain("definition", fields);
+    }
+
+    [Fact]
+    public async Task SuiteIdentity_SubjectBinding_MatchesTheVerifiedInProcessSnapshot()
+    {
+        using var writer = new SqliteEvidenceIndexWriter(new() { DatabasePath = Database }, new SqliteEvidenceIndexSchema());
+        writer.BindRoots([Root]); var id = WriteDefinition(writer, "subject", true, false);
+        using var factory = Factory(); using var client = factory.CreateClient();
+        using var response = await Read(client, $$"""
+            { evidenceSuite(sourceId:"{{id}}") { state code data { subjectRef subjectKind subjectVersion runHash } } }
+            """);
+        var data = response.RootElement.GetProperty("data").GetProperty("evidenceSuite").GetProperty("data");
+        var identity = factory.Services.GetRequiredService<ISuiteQueryService>().Identity(id).Data!.Identity;
+        Assert.Equal(identity.SubjectRef, data.GetProperty("subjectRef").GetString());
+        Assert.Equal(identity.SubjectKind, data.GetProperty("subjectKind").GetString());
+        Assert.Equal(identity.SubjectVersion, data.GetProperty("subjectVersion").GetString());
+        Assert.Equal(identity.RunHash, data.GetProperty("runHash").GetString());
     }
 
     [Fact]
@@ -153,7 +170,7 @@ public sealed partial class SuiteQueryGraphQLTests : IDisposable
         const string at = "2026-10-14T00:00:00.123456789Z";
         var query = $$"""
             { evidenceResultDetail(sourceId:"{{id}}",resultId:"{{resultId}}",at:"{{at}}") { state code data {
-              sourceId indexInstanceId indexGeneration runHash snapshotDigest policyDigest at resultId sealedJson sealedState effectiveState
+              sourceId indexInstanceId indexGeneration runHash snapshotDigest policyDigest overlayView at resultId sealedJson sealedState effectiveState
               overrideEvent unsealedEvents reviews { target status event } assurance { event shown }
               decisions { line event kind target at identity assurance state reason current } } } }
             """;
@@ -300,6 +317,11 @@ public sealed partial class SuiteQueryGraphQLTests : IDisposable
         var direct = factory.Services.GetRequiredService<IResultDetailQueryService>().Result(source, result, AefTime.Parse(at));
         Assert.Equal(QueryState.Available, direct.State);
         var expected = JsonSerializer.SerializeToNode(direct.Data!.Result, new JsonSerializerOptions(JsonSerializerDefaults.Web))!.AsObject();
+        // This transport exposes result state and provenance. The evidence content queries cover the recorded payloads.
+        expected.Remove("content");
+        expected.Remove("omittedContentItems");
+        expected.Remove("reasoning");
+        expected.Remove("toolSequence");
         expected["sourceId"] = direct.Data.SourceId; expected["indexInstanceId"] = direct.Data.IndexInstanceId;
         expected["indexGeneration"] = direct.Data.IndexGeneration.ToString(CultureInfo.InvariantCulture);
         Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(transported.GetRawText())), "All sealed/effective detail and provenance must match the direct service.");

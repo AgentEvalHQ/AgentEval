@@ -47,7 +47,7 @@ public static partial class AefEvalWriter
             if ((plannedTrials is null) != (requirePasses is null)
                 || plannedTrials is < 1 or > 1000 || requirePasses is < 1 || requirePasses > plannedTrials)
                 throw new ArgumentException("A trial run requires 1 to 1000 planned trials and a pass count within that range.");
-            _options = options;
+            _options = options with { Comparisons = options.Comparisons?.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal) };
             _plannedTrials = plannedTrials;
             _requirePasses = requirePasses;
             var digest = DatasetDigest(options.DatasetBytes);
@@ -146,10 +146,49 @@ public static partial class AefEvalWriter
         /// grade nobody measured) or failed with no failed assertion to explain the failure.
         /// </exception>
         public void Add(TestResult result, string caseId, int? passingScore, AefNativeContent? content, IReadOnlyList<AefUsage>? usage,
-            AefCaseAbsence? absence, bool scoreMeasured = true)
+            AefCaseAbsence? absence, bool scoreMeasured = true) =>
+            AddCore(result, caseId, passingScore, content, usage, absence, scoreMeasured, null);
+
+        /// <summary>
+        /// Appends observed OTLP/JSON TracesData before completion. The production writer enforces its
+        /// identity/content rules; closing and sealing verify references. This never converts a legacy
+        /// tool-call list into fabricated spans or changes a completed recording.
+        /// </summary>
+        public void AddTraces(JsonObject tracesData)
+        {
+            EnsureOpen();
+            _writer.AddTraces(tracesData);
+        }
+
+        /// <summary>
+        /// Appends a case or trial linked to its explicitly observed trace/span. The link belongs only
+        /// to that result; children and a multi-trial rollup do not inherit one trial's execution.
+        /// When local recording data is supplied with <see cref="AddTraces"/>, the normal writer
+        /// verification requires the link to resolve within it. Without a recording the link remains
+        /// external, as AEF permits; it is never fetched or replaced by a guessed span.
+        /// </summary>
+        /// <param name="result">The harness result.</param>
+        /// <param name="caseId">The case id.</param>
+        /// <param name="traceLink">The observed supporting trace or exact span.</param>
+        /// <param name="passingScore">The threshold of the measured grade, or null.</param>
+        /// <param name="content">Observed content, written only with content capture on.</param>
+        /// <param name="usage">Observed usage replacing legacy totals for its roles.</param>
+        /// <param name="absence">Explicit absence when the host knows the case was not measured.</param>
+        /// <param name="scoreMeasured">Whether the harness score is a measurement.</param>
+        public void AddWithTrace(TestResult result, string caseId, AefTraceLink traceLink,
+            int? passingScore = null, AefNativeContent? content = null, IReadOnlyList<AefUsage>? usage = null,
+            AefCaseAbsence? absence = null, bool scoreMeasured = true)
+        {
+            ArgumentNullException.ThrowIfNull(traceLink);
+            AddCore(result, caseId, passingScore, content, usage, absence, scoreMeasured, traceLink);
+        }
+
+        private void AddCore(TestResult result, string caseId, int? passingScore, AefNativeContent? content,
+            IReadOnlyList<AefUsage>? usage, AefCaseAbsence? absence, bool scoreMeasured, AefTraceLink? traceLink)
         {
             EnsureOpen();
             ArgumentNullException.ThrowIfNull(result);
+            var comparison = ComparisonFor(caseId);
             if (!scoreMeasured && absence is null)
             {
                 var state = StateOf(result);
@@ -175,7 +214,8 @@ public static partial class AefEvalWriter
                 : null;
             if (_requirePasses is null)
             {
-                var entry = AddCase(_writer, result, caseId, passingScore, content, _options.JudgeModel, absence, scoreMeasured);
+                var entry = AddCase(_writer, result, caseId, passingScore, content, _options.JudgeModel, absence, scoreMeasured,
+                    comparison, _options.ContentCapture, traceLink);
                 _roots.Add((entry.Handle.ResultId, entry.Root.State));
                 _cases.Add(caseId, (entry.Handle, entry.Root, passingScore));
                 UpdateCaseUsage(caseId, usage);
@@ -186,7 +226,8 @@ public static partial class AefEvalWriter
                 if (!_trials.TryGetValue(caseId, out var trials)) _trials.Add(caseId, trials = []);
                 if (trials.Count >= _plannedTrials) throw new ArgumentException("A case cannot exceed its planned trial count.", nameof(caseId));
                 var line = Line(result, caseId, trials.Count, _options.JudgeModel, absence, scoreMeasured);
-                line = line with { Ext = AefPromptProvenance.Attach(line.Ext, result.JudgePrompt, _options.ContentCapture == AefContentCapture.On) };
+                line = line with { TraceLink = traceLink, Ext = AefPromptProvenance.Attach(line.Ext, result.JudgePrompt, _options.ContentCapture == AefContentCapture.On) };
+                line = WithComparison(line, comparison, _options.ContentCapture, selected: false, passingScore);
                 _writer.AddResult(AefNativeContent.Attach(_writer, line with { Usage = AefNativeUsage.Merge(usage, line.Usage) }, content));
                 trials.Add(result);
                 if (absence is not null) _absences[result] = absence;
@@ -218,12 +259,23 @@ public static partial class AefEvalWriter
         }
 
         /// <summary>Appends named metric results for an already recorded single-run case, preserving its own verdict.</summary>
-        public void AddMetrics(string caseId, IReadOnlyList<MetricResult> metrics)
+        public void AddMetrics(string caseId, IReadOnlyList<MetricResult> metrics) => AddMetrics(caseId, metrics, null);
+
+        /// <summary>Appends named metrics with explicit supporting trace/span references. Structural links are retained
+        /// with content capture off; omitted links are never inferred from the case, metric name or timestamps.</summary>
+        /// <param name="caseId">An already recorded single-run case.</param>
+        /// <param name="metrics">New named metric results.</param>
+        /// <param name="traceLinks">Optional exact references keyed by metric name. Every key must name a metric in this append.</param>
+        public void AddMetrics(string caseId, IReadOnlyList<MetricResult> metrics, IReadOnlyDictionary<string, AefTraceLink>? traceLinks)
         {
             EnsureOpen();
             ArgumentNullException.ThrowIfNull(metrics);
             if (!_cases.TryGetValue(caseId, out var entry))
                 throw new ArgumentException("Named metrics require an already recorded single-run case.", nameof(caseId));
+            if (traceLinks is not null)
+                foreach (var link in traceLinks)
+                    if (link.Value is null || !metrics.Any(metric => string.Equals(metric.MetricName, link.Key, StringComparison.Ordinal)))
+                        throw new ArgumentException("Expected: non-null structural links for metrics in this append. Actual: an unknown metric key or null link. Suggestions: use the exact metric name and observed span reference. Because: a judge link cannot silently bind another result.", nameof(traceLinks));
             foreach (var metric in metrics)
             {
                 if (_caseMetrics.Contains((caseId, metric.MetricName)))
@@ -236,13 +288,17 @@ public static partial class AefEvalWriter
                     _writer.SetMetrics(_metrics);
                 }
                 var child = MetricChild(caseId, metric, _options.MetricJudgeModel ?? _options.JudgeModel);
-                child = child with { Ext = AefPromptProvenance.Attach(child.Ext, metric.JudgePrompt, _options.ContentCapture == AefContentCapture.On) };
+                child = child with
+                {
+                    TraceLink = traceLinks is not null && traceLinks.TryGetValue(metricId, out var traceLink) ? traceLink : null,
+                    Ext = AefPromptProvenance.Attach(child.Ext, metric.JudgePrompt, _options.ContentCapture == AefContentCapture.On)
+                };
                 if (_options.ContentCapture == AefContentCapture.On && metric.Explanation is { } explanation)
                     child = AefNativeContent.Attach(_writer, child,
                         metric.Measured && metric.ModelGraded != false && metricId.StartsWith("llm_", StringComparison.Ordinal)
                             ? new AefNativeContent { JudgeReasoning = explanation }
                             : new AefNativeContent { Document = explanation });
-                _writer.AddResult(child, entry.Handle);
+                _writer.AddResult(WithComparison(child, ComparisonFor(caseId), _options.ContentCapture, selected: false), entry.Handle);
                 var root = IncludeMetric(entry.Root, metric, entry.PassingScore);
                 _writer.UpdateResult(entry.Handle, root);
                 entry = (entry.Handle, root, entry.PassingScore);
@@ -259,6 +315,16 @@ public static partial class AefEvalWriter
             var rollup = Rollup(trials, caseId, _requirePasses!.Value, _plannedTrials,
                 trial => _absences.TryGetValue(trial, out var absence) ? absence.State : StateOf(trial),
                 trial => !_scoreUnmeasured.Contains(trial));
+            // A pass-count rule is not a scalar threshold on the recorded mean score.
+            var comparison = ComparisonFor(caseId);
+            var graders = trials.Where(trial => !_absences.ContainsKey(trial) && IsMeasured(StateOf(trial))
+                    && !_scoreUnmeasured.Contains(trial))
+                .Select(trial => HarnessAnnotator(trial, _options.JudgeModel)).Distinct().ToArray();
+            if (graders.Length > 1 && comparison is not null)
+                comparison = comparison with { InstrumentKind = AgentEval.Output.EvaluationInstrumentKind.Unknown };
+            rollup = WithComparison(rollup, comparison, _options.ContentCapture, selected: true,
+                scoreAnnotator: graders.Length == 1 ? graders[0] : null,
+                trialScoreAggregation: "arithmetic-mean-of-measured-trials");
             _roots.Add((_writer.AddResult(rollup).ResultId, rollup.State));
             _rolledUp.Add(caseId);
         }
@@ -328,6 +394,16 @@ public static partial class AefEvalWriter
             _writer.Close(options.AbortReason is null ? AefRunStatus.Completed : AefRunStatus.Aborted,
                 AefTime.FromDateTimeOffset(endedAt), options.AbortReason);
             return (_folder.Directory, AefNativeFinalization.Complete(_folder.Directory, options.Seal, options.Signer));
+        }
+
+        private AefEvalComparisonPolicy? ComparisonFor(string caseId)
+        {
+            if (_options.Comparisons is null) return null;
+            if (!_options.Comparisons.TryGetValue(caseId, out var policy) || policy is null ||
+                string.IsNullOrWhiteSpace(policy.EvaluationPolicyDigest) || !Enum.IsDefined(policy.InstrumentKind))
+                throw new ArgumentException("Expected: a captured comparison policy for every emitted case. Actual: case policy missing or invalid. " +
+                    "Suggestions: capture the complete dataset policy before execution. Because: a comparison tree must not silently mix recorded and guessed facts.", nameof(caseId));
+            return policy;
         }
 
         private void EnsureOpen()

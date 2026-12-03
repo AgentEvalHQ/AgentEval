@@ -15,7 +15,7 @@
   ],
   "limits": {
     "maxUsd": 5.0,
-    "timeout": "PT30S"
+    "timeout": "PT30.5S"
   },
   "contentCapture": "off",
   "targetMode": "scripted",

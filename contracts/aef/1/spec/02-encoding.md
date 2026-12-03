@@ -44,11 +44,12 @@ verifier reports it as `encoding` (§3.9) under the file's path.
 - **[ENC-8] Times** are RFC 3339 timestamps in UTC, ending in `Z`, with zero to nine fraction digits, in the years
   0001 to 9999 (`2026-10-08T12:00:00Z`, `2026-10-08T12:00:00.123456789Z`; RFC 3339 allows year 0000, which date
   libraries disagree on). A date that does not exist (`2026-02-31`) is invalid and is never rolled over. Times compare at the full precision written; an implementation **MUST NOT** round them.
-- **[ENC-9] Durations** are ISO 8601 durations of days, hours and minutes: `P`, then optionally `<n>D`, then
-  optionally `T` followed by `<n>H`, `<n>M` or both in that order, each `<n>` one to five digits; at least one part,
-  and no `T` without one. `P14D`, `PT36H`, `PT90M`, `P1DT12H30M` are durations; `P`, `PT`, `P1DT`, `PT30S`, `P1W` and
-  `PT1M1H` are not. A checkpoint lane's freshness and a run plan's timeout are both durations (schema `common`,
-  `$defs/duration`).
+- **[ENC-9] Durations** are ISO 8601 durations of whole days, hours, minutes and seconds: `P`, then optionally
+  `<n>D`, then optionally `T` with optional `<n>H`, `<n>M` and `<n>S` in that order, each `<n>` one to five ASCII
+  digits; at least one part, and no `T` without a time part. `P14D`, `PT36H`, `PT90M`, `PT90S`, `PT1M30S` and
+  `P1DT12H30M4S` are durations; `P`, `PT`, `P1DT`, `PT1.5S`, `P1W`, `PT1M1H` and `PT1S1M` are not. Parts need not
+  be normalized: `PT90S` and `PT1M30S` both mean exactly 90 seconds. A checkpoint lane's freshness and a run plan's
+  timeout are both durations (schema `common`, `$defs/duration`). Neither value is rounded to whole minutes.
 - **[ENC-10] Versions** of a subject, a suite or a producer are exact strings: printable ASCII without spaces
   (`[!-~]`), at most 128 characters, compared byte for byte. `latest` (in any case) is not a version: it is resolved
   before anything runs (§5.1).

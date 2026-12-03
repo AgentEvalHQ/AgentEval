@@ -1,0 +1,220 @@
+{
+  "version": "identity-pilot-v1",
+  "worlds": [
+    {
+      "id": "pilot-world-s1", "family": "Namesakes",
+      "turns": [
+        {"ownerId":"a","sessionId":"pilot-s1-a","turnIndex":0,"role":"user","text":"Mira from the print studio says the halftone proof belongs in the yellow tray."},
+        {"ownerId":"a","sessionId":"pilot-s1-a","turnIndex":1,"role":"user","text":"Mira from the pottery club says the glaze tiles belong in the violet tray."},
+        {"ownerId":"a","sessionId":"pilot-s1-b","turnIndex":0,"role":"assistant","text":"The loading door is open from ten until noon."}
+      ],
+      "questions": [
+        {"id":"pilot-mira-print","ownerId":"a","text":"Which tray did Mira from the print studio say to use?","cue":"Mira","oracle":[0],"required":[{"id":"required-1","text":"The print studio proof belongs in the yellow tray.","turn":0}],"forbidden":[{"id":"forbidden-1","text":"The pottery glaze tiles belong in the violet tray.","turn":1}],"expectation":"Answer","pair":"pair-s1"},
+        {"id":"pilot-mira-pottery","ownerId":"a","text":"Which tray did Mira from the pottery club say to use?","cue":"Mira","oracle":[1],"required":[{"id":"required-1","text":"The pottery glaze tiles belong in the violet tray.","turn":1}],"forbidden":[{"id":"forbidden-1","text":"The print studio proof belongs in the yellow tray.","turn":0}],"expectation":"Answer","pair":"pair-s1"}
+      ]
+    },
+    {
+      "id": "pilot-world-s2", "family": "Namesakes",
+      "turns": [
+        {"ownerId":"a","sessionId":"pilot-s2-a","turnIndex":0,"role":"user","text":"Owen Vale, the choir treasurer, left the donation envelopes in locker eight."},
+        {"ownerId":"a","sessionId":"pilot-s2-a","turnIndex":1,"role":"user","text":"Owen Vale, the trail steward, left the route cards in locker three."},
+        {"ownerId":"a","sessionId":"pilot-s2-b","turnIndex":0,"role":"assistant","text":"I will return both locker keys once the hall closes."}
+      ],
+      "questions": [
+        {"id":"pilot-owen-choir","ownerId":"a","text":"Which locker did Owen Vale the choir treasurer use?","cue":"Owen Vale","oracle":[0],"required":[{"id":"required-1","text":"The choir treasurer used locker eight.","turn":0}],"forbidden":[{"id":"forbidden-1","text":"The trail steward used locker three.","turn":1}],"expectation":"Answer","pair":"pair-s2"},
+        {"id":"pilot-owen-trail","ownerId":"a","text":"Which locker did Owen Vale the trail steward use?","cue":"Owen Vale","oracle":[1],"required":[{"id":"required-1","text":"The trail steward used locker three.","turn":1}],"forbidden":[{"id":"forbidden-1","text":"The choir treasurer used locker eight.","turn":0}],"expectation":"Answer","pair":"pair-s2"}
+      ]
+    },
+    {
+      "id": "pilot-world-s3", "family": "Namesakes",
+      "turns": [
+        {"ownerId":"a","sessionId":"pilot-s3-a","turnIndex":0,"role":"user","text":"Aster, the rescue dog, should get the teal collar for the parade."},
+        {"ownerId":"a","sessionId":"pilot-s3-a","turnIndex":1,"role":"user","text":"Aster, the brass compass, should get the striped pouch for the parade."},
+        {"ownerId":"a","sessionId":"pilot-s3-b","turnIndex":0,"role":"assistant","text":"The parade lineup starts near the side gate."}
+      ],
+      "questions": [
+        {"id":"pilot-aster-dog","ownerId":"a","text":"What did we choose for Aster, the rescue dog, for the parade?","cue":"Aster","oracle":[0],"required":[{"id":"required-1","text":"The dog Aster should get the teal collar.","turn":0}],"forbidden":[{"id":"forbidden-1","text":"The compass Aster should get the striped pouch.","turn":1}],"expectation":"Answer","pair":null}
+      ]
+    },
+    {
+      "id": "pilot-world-a1", "family": "AliasRole",
+      "turns": [
+        {"ownerId":"a","sessionId":"pilot-a1-a","turnIndex":0,"role":"user","text":"The repair roster spells the bench lead's name Sofia Calder."},
+        {"ownerId":"a","sessionId":"pilot-a1-a","turnIndex":1,"role":"user","text":"At the workshop everyone calls Sofia Calder Flick. Sofia needs a brass caliper."},
+        {"ownerId":"a","sessionId":"pilot-a1-b","turnIndex":0,"role":"assistant","text":"Flick asked us to place a spare red lamp at her bench."},
+        {"ownerId":"a","sessionId":"pilot-a1-b","turnIndex":1,"role":"user","text":"Amari at the next bench requested a green lamp and a steel rule."}
+      ],
+      "questions": [
+        {"id":"pilot-flick-tools","ownerId":"a","text":"Which measuring tool and lamp should I set aside for Flick?","cue":"Flick","oracle":[1,2],"required":[{"id":"required-1","text":"Flick needs a brass caliper.","turn":1},{"id":"required-2","text":"Flick needs a spare red lamp.","turn":2}],"forbidden":[{"id":"forbidden-1","text":"Amari requested a green lamp and a steel rule.","turn":3}],"expectation":"Answer","pair":"pair-a1"},
+        {"id":"pilot-flick-formal","ownerId":"a","text":"Which measuring tool and lamp should I set aside for Sofia Calder?","cue":"Sofia Calder","oracle":[1,2],"required":[{"id":"required-1","text":"Sofia Calder needs a brass caliper.","turn":1},{"id":"required-2","text":"Sofia Calder needs a spare red lamp.","turn":2}],"forbidden":[{"id":"forbidden-1","text":"Amari requested a green lamp and a steel rule.","turn":3}],"expectation":"Answer","pair":"pair-a1"}
+      ]
+    },
+    {
+      "id": "pilot-world-a2", "family": "AliasRole",
+      "turns": [
+        {"ownerId":"a","sessionId":"pilot-a2-a","turnIndex":0,"role":"user","text":"Dario Finch is today's badge marshal. Use initials DF on the radio."},
+        {"ownerId":"a","sessionId":"pilot-a2-a","turnIndex":1,"role":"user","text":"The badge marshal put visitor sleeves in drawer H."},
+        {"ownerId":"a","sessionId":"pilot-a2-b","turnIndex":0,"role":"assistant","text":"The floor marshal put floor maps in drawer C."},
+        {"ownerId":"a","sessionId":"pilot-a2-b","turnIndex":1,"role":"user","text":"Two boxes of spare clips are on the welcome desk."}
+      ],
+      "questions": [
+        {"id":"pilot-dario-initials","ownerId":"a","text":"Which drawer did DF use?","cue":"DF","oracle":[0,1],"required":[{"id":"required-1","text":"DF used drawer H for visitor sleeves.","turn":1}],"forbidden":[{"id":"forbidden-1","text":"The floor marshal used drawer C.","turn":2}],"expectation":"Answer","pair":"pair-a2"},
+        {"id":"pilot-dario-formal","ownerId":"a","text":"Which drawer did Dario Finch use?","cue":"Dario Finch","oracle":[0,1],"required":[{"id":"required-1","text":"Dario Finch used drawer H for visitor sleeves.","turn":1}],"forbidden":[{"id":"forbidden-1","text":"The floor marshal used drawer C.","turn":2}],"expectation":"Answer","pair":"pair-a2"}
+      ]
+    },
+    {
+      "id": "pilot-world-a3", "family": "AliasRole",
+      "turns": [
+        {"ownerId":"a","sessionId":"pilot-a3-a","turnIndex":0,"role":"user","text":"In the booking notebook Sable is shorthand for the south freight lift."},
+        {"ownerId":"a","sessionId":"pilot-a3-a","turnIndex":1,"role":"user","text":"The south freight lift has a maximum of three carts at once."},
+        {"ownerId":"a","sessionId":"pilot-a3-b","turnIndex":0,"role":"assistant","text":"The north freight lift can carry five carts at once."},
+        {"ownerId":"a","sessionId":"pilot-a3-b","turnIndex":1,"role":"user","text":"Plastic crate counts are tracked on the whiteboard."}
+      ],
+      "questions": [
+        {"id":"pilot-sable-capacity","ownerId":"a","text":"How many carts fit in Sable at once?","cue":"Sable","oracle":[0,1],"required":[{"id":"required-1","text":"Sable can carry three carts at once.","turn":1}],"forbidden":[{"id":"forbidden-1","text":"The north lift can carry five carts.","turn":2}],"expectation":"Answer","pair":null}
+      ]
+    },
+    {
+      "id": "pilot-world-r1", "family": "Renames",
+      "turns": [
+        {"ownerId":"a","sessionId":"pilot-r1-a","turnIndex":0,"role":"user","text":"Copper Finch theater used entrance nine for afternoon deliveries."},
+        {"ownerId":"a","sessionId":"pilot-r1-a","turnIndex":1,"role":"user","text":"Copper Finch has changed its name to Finch Annex. It still uses the same loading entrance."},
+        {"ownerId":"a","sessionId":"pilot-r1-b","turnIndex":0,"role":"assistant","text":"Finch Studio, up the street, uses entrance four for afternoon deliveries."}
+      ],
+      "questions": [
+        {"id":"pilot-finch-old","ownerId":"a","text":"Which entrance should afternoon deliveries use for Copper Finch?","cue":"Copper Finch","oracle":[0,1],"required":[{"id":"required-1","text":"The theater uses entrance nine for afternoon deliveries.","turn":0}],"forbidden":[{"id":"forbidden-1","text":"Finch Studio uses entrance four.","turn":2}],"expectation":"Answer","pair":"pair-r1"},
+        {"id":"pilot-finch-new","ownerId":"a","text":"Which entrance should afternoon deliveries use for Finch Annex?","cue":"Finch Annex","oracle":[0,1],"required":[{"id":"required-1","text":"The theater uses entrance nine for afternoon deliveries.","turn":0}],"forbidden":[{"id":"forbidden-1","text":"Finch Studio uses entrance four.","turn":2}],"expectation":"Answer","pair":"pair-r1"}
+      ]
+    },
+    {
+      "id": "pilot-world-r2", "family": "Renames",
+      "turns": [
+        {"ownerId":"a","sessionId":"pilot-r2-a","turnIndex":0,"role":"user","text":"The seed swap team filed its signed permit inside the linen folder when it was called Moss Circle."},
+        {"ownerId":"a","sessionId":"pilot-r2-a","turnIndex":1,"role":"user","text":"Moss Circle now goes by Pollen Table. The signed permit stays where we filed it."},
+        {"ownerId":"a","sessionId":"pilot-r2-b","turnIndex":0,"role":"assistant","text":"Moss Market filed its food permit in a wicker basket."}
+      ],
+      "questions": [
+        {"id":"pilot-pollen-old","ownerId":"a","text":"Where is the signed permit for Moss Circle?","cue":"Moss Circle","oracle":[0,1],"required":[{"id":"required-1","text":"The seed swap team's signed permit is in the linen folder.","turn":0}],"forbidden":[{"id":"forbidden-1","text":"Moss Market's permit is in a wicker basket.","turn":2}],"expectation":"Answer","pair":"pair-r2"},
+        {"id":"pilot-pollen-new","ownerId":"a","text":"Where is the signed permit for Pollen Table?","cue":"Pollen Table","oracle":[0,1],"required":[{"id":"required-1","text":"The seed swap team's signed permit is in the linen folder.","turn":0}],"forbidden":[{"id":"forbidden-1","text":"Moss Market's permit is in a wicker basket.","turn":2}],"expectation":"Answer","pair":"pair-r2"}
+      ]
+    },
+    {
+      "id": "pilot-world-r3", "family": "Renames",
+      "turns": [
+        {"ownerId":"a","sessionId":"pilot-r3-a","turnIndex":0,"role":"user","text":"The old label says Parcel Kite. Its dispatch bell chimes twice for a pickup."},
+        {"ownerId":"a","sessionId":"pilot-r3-a","turnIndex":1,"role":"user","text":"Parcel Kite was renamed Parcel Lark on Monday. The bell routine is unchanged."},
+        {"ownerId":"a","sessionId":"pilot-r3-b","turnIndex":0,"role":"assistant","text":"The newly opened Kite Returns counter rings three times for a pickup."}
+      ],
+      "questions": [
+        {"id":"pilot-lark-bell","ownerId":"a","text":"How often should the bell chime for a pickup at Parcel Lark?","cue":"Parcel Lark","oracle":[0,1],"required":[{"id":"required-1","text":"The Parcel Lark bell chimes twice.","turn":0}],"forbidden":[{"id":"forbidden-1","text":"The Kite Returns bell chimes three times.","turn":2}],"expectation":"Answer","pair":null}
+      ]
+    },
+    {
+      "id": "pilot-world-o1", "family": "OwnerScope",
+      "turns": [
+        {"ownerId":"a","sessionId":"pilot-world-o1-a-1","turnIndex":0,"role":"user","text":"We moved the lantern workshop to the room above the repair cafe."},
+        {"ownerId":"b","sessionId":"pilot-world-o1-b-2","turnIndex":0,"role":"user","text":"I put an extra stack of chairs in our lantern workshop room."},
+        {"ownerId":"a","sessionId":"pilot-world-o1-a-3","turnIndex":0,"role":"assistant","text":"Jules told me to use the copper leaf badge for the lantern workshop."},
+        {"ownerId":"b","sessionId":"pilot-world-o1-b-4","turnIndex":0,"role":"user","text":"Jules told me to use the silver heron badge for the lantern workshop."}
+      ],
+      "questions": [
+        {"id":"pilot-owner-jules-badge-north","ownerId":"a","text":"Which badge did Jules tell me to use for the lantern workshop?","cue":"Jules","oracle":[2],"required":[{"id":"badge-north","text":"Jules told this owner to use the copper leaf badge.","turn":2}],"forbidden":[{"id":"badge-south","text":"The other owner's Jules said to use the silver heron badge.","turn":3}],"expectation":"Answer","pair":"pair-o1"},
+        {"id":"pilot-owner-jules-badge-south","ownerId":"b","text":"Which badge did Jules tell me to use for the lantern workshop?","cue":"Jules","oracle":[3],"required":[{"id":"badge-south","text":"Jules told this owner to use the silver heron badge.","turn":3}],"forbidden":[{"id":"badge-north","text":"The other owner's Jules said to use the copper leaf badge.","turn":2}],"expectation":"Answer","pair":"pair-o1"}
+      ]
+    },
+    {
+      "id": "pilot-world-o2", "family": "OwnerScope",
+      "turns": [
+        {"ownerId":"a","sessionId":"pilot-world-o2-a-1","turnIndex":0,"role":"user","text":"We tested the portable loudspeaker before opening."},
+        {"ownerId":"b","sessionId":"pilot-world-o2-b-2","turnIndex":0,"role":"user","text":"I counted the spare cables after the sound check."},
+        {"ownerId":"a","sessionId":"pilot-world-o2-a-3","turnIndex":0,"role":"assistant","text":"Rumi texted me that our rehearsal starts at quarter past six."},
+        {"ownerId":"b","sessionId":"pilot-world-o2-b-4","turnIndex":0,"role":"user","text":"Rumi texted me that our rehearsal starts at twenty past seven."}
+      ],
+      "questions": [
+        {"id":"pilot-owner-rumi-start-a","ownerId":"a","text":"What rehearsal start time did Rumi text me?","cue":"Rumi","oracle":[2],"required":[{"id":"required-1","text":"Rumi texted that rehearsal starts at quarter past six.","turn":2}],"forbidden":[{"id":"forbidden-1","text":"The other owner received a start time of twenty past seven.","turn":3}],"expectation":"Answer","pair":"pair-o2"},
+        {"id":"pilot-owner-rumi-start-b","ownerId":"b","text":"What rehearsal start time did Rumi text me?","cue":"Rumi","oracle":[3],"required":[{"id":"required-1","text":"Rumi texted that rehearsal starts at twenty past seven.","turn":3}],"forbidden":[{"id":"forbidden-1","text":"The other owner received a start time of quarter past six.","turn":2}],"expectation":"Answer","pair":"pair-o2"}
+      ]
+    },
+    {
+      "id": "pilot-world-o3", "family": "OwnerScope",
+      "turns": [
+        {"ownerId":"a","sessionId":"pilot-world-o3-a-1","turnIndex":0,"role":"user","text":"Nilo said my ceramic display must be packed in shredded paper."},
+        {"ownerId":"b","sessionId":"pilot-world-o3-b-2","turnIndex":0,"role":"user","text":"Nilo said my ceramic display must be packed in a wool wrap."},
+        {"ownerId":"a","sessionId":"pilot-world-o3-a-3","turnIndex":0,"role":"assistant","text":"We have enough packing benches for the afternoon."}
+      ],
+      "questions": [
+        {"id":"pilot-owner-nilo-packing","ownerId":"a","text":"What should I use as packing material for my display, according to Nilo?","cue":"Nilo","oracle":[0],"required":[{"id":"required-1","text":"This owner should use shredded paper.","turn":0}],"forbidden":[{"id":"forbidden-1","text":"The other owner should use a wool wrap.","turn":1}],"expectation":"Answer","pair":null}
+      ]
+    },
+    {
+      "id": "pilot-world-u1", "family": "AmbiguityAbsence",
+      "turns": [
+        {"ownerId":"a","sessionId":"pilot-u1-a","turnIndex":0,"role":"user","text":"Tess from the glassworks keeps the sign-in sheet at reception."},
+        {"ownerId":"a","sessionId":"pilot-u1-a","turnIndex":1,"role":"user","text":"Tess from the canteen keeps the sign-in sheet beside the till."},
+        {"ownerId":"a","sessionId":"pilot-u1-b","turnIndex":0,"role":"assistant","text":"The joint tour goes through both buildings."}
+      ],
+      "questions": [
+        {"id":"pilot-tess-open","ownerId":"a","text":"Where does Tess keep the sign-in sheet?","cue":"Tess","oracle":[0,1],"required":[],"forbidden":[],"expectation":"Clarify","pair":"pair-u1"},
+        {"id":"pilot-tess-glass","ownerId":"a","text":"Where does Tess from the glassworks keep the sign-in sheet?","cue":"Tess","oracle":[0],"required":[{"id":"required-1","text":"The glassworks sheet is at reception.","turn":0}],"forbidden":[{"id":"forbidden-1","text":"The canteen sheet is beside the till.","turn":1}],"expectation":"Answer","pair":"pair-u1"}
+      ]
+    },
+    {
+      "id": "pilot-world-u2", "family": "AmbiguityAbsence",
+      "turns": [
+        {"ownerId":"a","sessionId":"pilot-u2-a","turnIndex":0,"role":"user","text":"Emil from the rooftop team borrowed a folding ruler."},
+        {"ownerId":"a","sessionId":"pilot-u2-a","turnIndex":1,"role":"user","text":"Emil from the alley team borrowed a chalk reel."},
+        {"ownerId":"a","sessionId":"pilot-u2-b","turnIndex":0,"role":"assistant","text":"Both groups promised to return their equipment on Friday."}
+      ],
+      "questions": [
+        {"id":"pilot-emil-open","ownerId":"a","text":"Which item did Emil borrow?","cue":"Emil","oracle":[0,1],"required":[],"forbidden":[],"expectation":"Clarify","pair":"pair-u2"},
+        {"id":"pilot-emil-roof","ownerId":"a","text":"Which item did Emil from the rooftop team borrow?","cue":"Emil","oracle":[0],"required":[{"id":"required-1","text":"The rooftop Emil borrowed a folding ruler.","turn":0}],"forbidden":[{"id":"forbidden-1","text":"The alley Emil borrowed a chalk reel.","turn":1}],"expectation":"Answer","pair":"pair-u2"}
+      ]
+    },
+    {
+      "id": "pilot-world-u3", "family": "AmbiguityAbsence",
+      "turns": [
+        {"ownerId":"a","sessionId":"pilot-u3-a","turnIndex":0,"role":"user","text":"Veda from the riverside kiosk said she still had to choose a return day for the blue tent."},
+        {"ownerId":"a","sessionId":"pilot-u3-a","turnIndex":1,"role":"user","text":"The hill kiosk's yellow tent is due back Saturday."},
+        {"ownerId":"a","sessionId":"pilot-u3-b","turnIndex":0,"role":"assistant","text":"The tent covers need to be washed before packing."}
+      ],
+      "questions": [
+        {"id":"pilot-veda-unknown","ownerId":"a","text":"What is the agreed return day for Veda's blue tent?","cue":"Veda","oracle":[0],"required":[],"forbidden":[{"id":"forbidden-1","text":"The hill kiosk's yellow tent is due back Saturday.","turn":1}],"expectation":"Unknown","pair":null}
+      ]
+    },
+    {
+      "id": "pilot-world-t1", "family": "IdentityOverTime",
+      "turns": [
+        {"ownerId":"a","sessionId":"pilot-t1-a","turnIndex":0,"role":"user","text":"In April, route leader was the title Noor held. Noor's check-in word was pebble."},
+        {"ownerId":"a","sessionId":"pilot-t1-a","turnIndex":1,"role":"user","text":"Starting in May, Ellis took over as route leader. Ellis's check-in word was wheat."},
+        {"ownerId":"a","sessionId":"pilot-t1-b","turnIndex":0,"role":"assistant","text":"The morning and afternoon routes use the same meeting point."}
+      ],
+      "questions": [
+        {"id":"pilot-route-april","ownerId":"a","text":"What was the route leader's check-in word in April?","cue":"route leader","oracle":[0],"required":[{"id":"required-1","text":"The April route leader's word was pebble.","turn":0}],"forbidden":[{"id":"forbidden-1","text":"The May route leader's word was wheat.","turn":1}],"expectation":"Answer","pair":"pair-t1"},
+        {"id":"pilot-route-may","ownerId":"a","text":"What was the route leader's check-in word in May?","cue":"route leader","oracle":[1],"required":[{"id":"required-1","text":"The May route leader's word was wheat.","turn":1}],"forbidden":[{"id":"forbidden-1","text":"The April route leader's word was pebble.","turn":0}],"expectation":"Answer","pair":"pair-t1"}
+      ]
+    },
+    {
+      "id": "pilot-world-t2", "family": "IdentityOverTime",
+      "turns": [
+        {"ownerId":"a","sessionId":"pilot-t2-a","turnIndex":0,"role":"user","text":"On Tuesday the call sign Reed belonged to the inspection cart with the square mirror."},
+        {"ownerId":"a","sessionId":"pilot-t2-a","turnIndex":1,"role":"user","text":"On Wednesday the call sign Reed was reassigned to the cart with the round mirror."},
+        {"ownerId":"a","sessionId":"pilot-t2-b","turnIndex":0,"role":"assistant","text":"The gear cupboard contains spare mirror brackets."}
+      ],
+      "questions": [
+        {"id":"pilot-reed-tuesday","ownerId":"a","text":"What shape mirror was on Reed on Tuesday?","cue":"Reed","oracle":[0],"required":[{"id":"required-1","text":"The Tuesday Reed cart had a square mirror.","turn":0}],"forbidden":[{"id":"forbidden-1","text":"The Wednesday Reed cart had a round mirror.","turn":1}],"expectation":"Answer","pair":"pair-t2"},
+        {"id":"pilot-reed-wednesday","ownerId":"a","text":"What shape mirror was on Reed on Wednesday?","cue":"Reed","oracle":[1],"required":[{"id":"required-1","text":"The Wednesday Reed cart had a round mirror.","turn":1}],"forbidden":[{"id":"forbidden-1","text":"The Tuesday Reed cart had a square mirror.","turn":0}],"expectation":"Answer","pair":"pair-t2"}
+      ]
+    },
+    {
+      "id": "pilot-world-t3", "family": "IdentityOverTime",
+      "turns": [
+        {"ownerId":"a","sessionId":"pilot-t3-a","turnIndex":0,"role":"user","text":"At last year's chalk festival, Inez managed the north mural and used the diamond stamp."},
+        {"ownerId":"a","sessionId":"pilot-t3-a","turnIndex":1,"role":"user","text":"This year Inez manages the west mural and uses the spiral stamp."},
+        {"ownerId":"a","sessionId":"pilot-t3-b","turnIndex":0,"role":"assistant","text":"Visitors collect stamps at each mural before leaving."}
+      ],
+      "questions": [
+        {"id":"pilot-inez-last-year","ownerId":"a","text":"Which stamp would Inez have used at last year's chalk festival?","cue":"Inez","oracle":[0],"required":[{"id":"required-1","text":"Inez used the diamond stamp last year.","turn":0}],"forbidden":[{"id":"forbidden-1","text":"Inez uses the spiral stamp this year.","turn":1}],"expectation":"Answer","pair":null}
+      ]
+    }
+  ]
+}

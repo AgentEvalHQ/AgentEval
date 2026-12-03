@@ -95,6 +95,12 @@ public sealed class AefRunEvidenceReaderTests : IDisposable
         Assert.Equal(complete, read.Duration.HasValue);
         Assert.Equal(complete ? "completed" : "aborted", read.Info.Status);
         Assert.Equal(4, read.Results.Count(r => !r.TryGetProperty("parentResultId", out _)));
+        var overview = new AefRunOverviewReader().Read(conversion.Directory, read.Info.RunHash!);
+        Assert.NotNull(overview.ImportedFrom);
+        Assert.Equal(read.Info.Asserted, overview.AssertedFields);
+        Assert.Equal(read.StartedAt.HasValue, overview.StartedAt is not null);
+        Assert.Equal(complete, overview.EndedAt is not null);
+        Assert.Equal(complete, overview.DurationSeconds.HasValue);
     }
 
     [Fact]

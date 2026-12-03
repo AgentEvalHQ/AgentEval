@@ -4,6 +4,9 @@
 
 using System.Text.Json.Nodes;
 using AgentEval.Results.Ingestion;
+using AgentEval.Results.Integrity;
+using AgentEval.Results.Runs;
+using AgentEval.Results.Signatures;
 using AgentEval.Results.Suites;
 
 namespace AgentEval.Indexing.Tests;
@@ -13,11 +16,11 @@ public sealed class AefIndexTests : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "ae-aef-index-" + Guid.NewGuid().ToString("N"));
     private string Database => Path.Combine(_root, "index.sqlite");
     private string Sources => Path.Combine(_root, "sources");
-    private static string Fixture()
+    private static string Fixture(string relative = "contracts/aef/1/interop/examples/otel-aef/run")
     {
         for (var path = new DirectoryInfo(AppContext.BaseDirectory); path is not null; path = path.Parent)
         {
-            var fixture = Path.Combine(path.FullName, "contracts/aef/1/interop/examples/otel-aef/run");
+            var fixture = Path.Combine(path.FullName, relative);
             if (Directory.Exists(fixture)) return fixture;
         }
         throw new DirectoryNotFoundException("AEF interoperability fixture not found.");
@@ -58,6 +61,28 @@ public sealed class AefIndexTests : IDisposable
         var source = Reader().Read("root", "run", directory);
         Assert.Equal(IndexedVerification.Unverified, source.Verification);
         Assert.Null(source.Run!.RunHash); Assert.Equal(8, source.Results.Length);
+    }
+
+    [Fact]
+    public void Read_AlreadyWithheldProtocolVector_RequiresTheAuthorizingPolicyAndKeepsTheSeal()
+    {
+        var fixture = Fixture("contracts/aef/1/conformance/runs/withheld-blob");
+        var run = Path.Combine(fixture, "run");
+        var hash = SealVerifier.RunHashOf(AefRunFolder.Open(run)).Value;
+        var policy = TrustPolicy.Load(Path.Combine(fixture, "policy.json"));
+        var seal = File.ReadAllBytes(Path.Combine(run, SealVerifier.SealPath));
+        var source = new AefIndexSourceReader(new SuiteIdentityReader(policy), null, policy).Read("root", "run", run);
+        Assert.Equal(IndexedVerification.Intact, source.Verification);
+        Assert.Equal(hash, source.Run!.RunHash);
+        Assert.Equal(hash, new SuiteIdentityReader(policy).Read(run, hash).RunHash);
+        Assert.Null(source.Run.Outcome);
+        Assert.Equal("missing-sealed-blob", Assert.Throws<EvidenceIndexException>(() => Reader().Read("root", "run", run)).Code);
+        var untrusted = new AefIndexSourceReader(new SuiteIdentityReader(TrustPolicy.Empty), null, TrustPolicy.Empty);
+        Assert.Equal("missing-sealed-blob", Assert.Throws<EvidenceIndexException>(() => untrusted.Read("root", "run", run)).Code);
+        var differentAuthority = new AefIndexSourceReader(new SuiteIdentityReader(), null, policy);
+        Assert.Equal("invalid-aef-identity", Assert.Throws<EvidenceIndexException>(() => differentAuthority.Read("root", "run", run)).Code);
+        Assert.Throws<FormatException>(() => new SuiteIdentityReader().Read(run, hash));
+        Assert.Equal(seal, File.ReadAllBytes(Path.Combine(run, SealVerifier.SealPath)));
     }
 
     [Fact]
