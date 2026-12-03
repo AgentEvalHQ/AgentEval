@@ -40,6 +40,7 @@ public static class LongMemEvalEvalResultAdapter
         var now = DateTimeOffset.UtcNow;
         var passThreshold = passThresholdPercent / 100.0;
         var perTypeNodes = new List<EvalResult>();
+        var withheld = result.JudgeIntegrity?.LimitExceeded is true;
 
         foreach (var (typeName, typeResult) in result.PerTypeResults.OrderBy(kv => kv.Key))
         {
@@ -50,7 +51,7 @@ public static class LongMemEvalEvalResultAdapter
                 .Select(q => BuildQuestionLeaf(q, judgeModel, now))
                 .ToList();
 
-            var typeAccuracy = typeResult.Accuracy;
+            var typeAccuracy = withheld ? null : typeResult.Accuracy;
             var typeAccuracy01 = typeAccuracy.GetValueOrDefault() / 100.0;
             var (typeLabel, typePassed, typeSeverity) =
                 Classify(typeAccuracy, typeAccuracy01, passThreshold);
@@ -66,7 +67,7 @@ public static class LongMemEvalEvalResultAdapter
                     Ordinal: null,
                     Label: typeLabel,
                     Passed: typePassed,
-                    Threshold: passThreshold,
+                    Threshold: withheld ? null : passThreshold,
                     Severity: typeSeverity,
                     Confidence: null)
                 {
@@ -99,7 +100,7 @@ public static class LongMemEvalEvalResultAdapter
                 EvaluatedAt: now));
         }
 
-        var overallAccuracy = result.OverallAccuracy;
+        var overallAccuracy = withheld ? null : result.OverallAccuracy;
         var overall01 = overallAccuracy.GetValueOrDefault() / 100.0;
         var (overallLabel, overallPassed, overallSeverity) =
             Classify(overallAccuracy, overall01, passThreshold);
@@ -179,7 +180,7 @@ public static class LongMemEvalEvalResultAdapter
                 Ordinal: null,
                 Label: overallLabel,
                 Passed: overallPassed,
-                Threshold: passThreshold,
+                Threshold: withheld ? null : passThreshold,
                 Severity: overallSeverity,
                 Confidence: null)
             {
@@ -190,7 +191,8 @@ public static class LongMemEvalEvalResultAdapter
                 Evidence: null,
                 Recommendations:
                 [
-                    "Compare against a declared dataset mode, answer model, and judge model. " +
+                    withheld ? "Aggregate scores were withheld because the judge-inconclusive limit was exceeded."
+                    : "Compare against a declared dataset mode, answer model, and judge model. " +
                     "Small samples are high variance and inconclusive questions are excluded " +
                     "from the default accuracy denominator."
                 ],

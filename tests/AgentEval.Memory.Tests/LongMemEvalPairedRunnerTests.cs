@@ -261,6 +261,63 @@ public sealed class LongMemEvalPairedRunnerTests
         MaxTokens = 512
     };
 
+    [Fact]
+    public async Task RunPairedAsync_ExactQuestionsAndUncleanOracle_KeepsTheSharedOrderAndWithholdsTheGap()
+    {
+        using var dataset = Dataset.Create("first", "second");
+        var agent = new RecordingAgent(() => new AgentResponse { Text = "answer" });
+        var oracle = new RecordingChatClient("answer-model", () => "answer", () => "answer");
+        var judge = new RecordingChatClient("judge-model", () => "yes", () => "yes", () => "", () => "yes");
+        var runner = LongMemEvalBenchmarkRunner.Create(judge, dataset.Path);
+        string[] selected = ["second", "first"];
+
+        var result = await runner.RunPairedAsync(agent, Config("normal", "answer-model"),
+            oracle, Config("oracle", "answer-model"), new ExternalBenchmarkOptions
+            {
+                QuestionIds = selected,
+                MaxJudgeRetries = 0,
+                MaxInconclusive = new JudgeInconclusiveLimit(0)
+            });
+
+        Assert.Equal(selected, result.SelectedQuestionIds);
+        Assert.Equal(selected, result.Normal.QuestionResults.Select(q => q.QuestionId));
+        Assert.Equal(selected, result.Oracle.QuestionResults.Select(q => q.QuestionId));
+        Assert.Equal(RunProvenanceMode.PromptsOnly, result.Normal.Provenance?.Mode);
+        Assert.NotNull(result.Normal.Provenance!.SelectedQuestionIdFingerprint);
+        Assert.Equal(result.Normal.Provenance.SelectedQuestionIdFingerprint,
+            result.Oracle.Provenance!.SelectedQuestionIdFingerprint);
+        Assert.False(result.Normal.JudgeIntegrity!.LimitExceeded);
+        Assert.True(result.Oracle.JudgeIntegrity!.LimitExceeded);
+        Assert.Equal(1, result.Oracle.JudgeIntegrity.InconclusiveByReason[JudgeDispatchOutcome.Empty]);
+        Assert.Null(result.OracleGapPercentagePoints);
+    }
+
+    [Fact]
+    public async Task RunPairedAsync_ModelRoleCapture_KeepsAnswerAndJudgeClientIdentitiesSeparate()
+    {
+        using var dataset = Dataset.Create();
+        var answer = new RecordingChatClient("served-normal", () => "answer") { ProviderName = "normal-provider" };
+        var oracle = new RecordingChatClient("served-oracle", () => "answer") { ProviderName = "oracle-provider" };
+        var judge = new RecordingChatClient("judge-model", () => "yes", () => "yes") { ProviderName = "judge-provider" };
+        var agent = new ChatClientAgentAdapter(answer);
+        var runner = LongMemEvalBenchmarkRunner.Create(judge, dataset.Path);
+
+        var result = await runner.RunPairedAsync(agent, Config("normal", "requested-answer"),
+            oracle, Config("oracle", "requested-answer"), new ExternalBenchmarkOptions { CaptureRoleModels = true });
+
+        var normal = Assert.IsType<BenchmarkRoleModels>(result.Normal.Provenance?.RoleModels);
+        var projected = Assert.IsType<BenchmarkRoleModels>(result.Oracle.Provenance?.RoleModels);
+        Assert.Equal("requested-answer", normal.Answer.RequestedModelId);
+        Assert.Equal("served-normal", normal.Answer.ClientModelId);
+        Assert.Equal("normal-provider", normal.Answer.ClientProvider);
+        Assert.Equal("served-oracle", projected.Answer.ClientModelId);
+        Assert.Equal("oracle-provider", projected.Answer.ClientProvider);
+        Assert.Equal("judge-model", normal.Judge.ClientModelId);
+        Assert.Equal("judge-provider", normal.Judge.ClientProvider);
+        Assert.Equal(normal.Judge, projected.Judge);
+        Assert.Null(normal.Judge.RequestedModelId);
+    }
+
     private static ExternalBenchmarkOptions Options(string datasetPath) => new()
     {
         DatasetPath = datasetPath,
@@ -299,8 +356,9 @@ public sealed class LongMemEvalPairedRunnerTests
 
         public List<IReadOnlyList<ChatMessage>> Calls { get; } = [];
 
-        public ChatClientMetadata Metadata { get; } =
-            new("paired-test", new Uri("http://localhost"), modelId);
+        internal string ProviderName { get; init; } = "paired-test";
+
+        public ChatClientMetadata Metadata => new(ProviderName, new Uri("http://localhost"), modelId);
 
         public Task<ChatResponse> GetResponseAsync(
             IEnumerable<ChatMessage> chatMessages,
@@ -334,16 +392,16 @@ public sealed class LongMemEvalPairedRunnerTests
 
         private Dataset(string path) => Path = path;
 
-        public static Dataset Create()
+        public static Dataset Create(params string[] ids)
         {
             var path = System.IO.Path.Combine(
                 System.IO.Path.GetTempPath(),
                 $"agenteval-lme-paired-{Guid.NewGuid():N}.json");
-            var questions = new[]
-            {
-                new
+            if (ids.Length == 0)
+                ids = ["q-paired"];
+            var questions = ids.Select(id => new
                 {
-                    question_id = "q-paired",
+                    question_id = id,
                     question_type = "single-session-user",
                     question = "What should be recalled?",
                     answer = "gold answer",
@@ -364,8 +422,7 @@ public sealed class LongMemEvalPairedRunnerTests
                     haystack_dates = new[] { "2026/01/01", "2026/07/01" },
                     haystack_session_ids = new[] { "distractor-session", "answer-session" },
                     answer_session_ids = new[] { "answer-session" }
-                }
-            };
+                }).ToArray();
             File.WriteAllText(path, JsonSerializer.Serialize(questions));
             return new Dataset(path);
         }

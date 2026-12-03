@@ -194,8 +194,8 @@ internal static class TypedMemEvalVerdict
     internal readonly record struct Parsed(
         TypedMemEvalOutcome? Outcome,
         string? Reasoning,
-        bool StaleValueAsserted,
-        bool ClaimedNoLongerKnown,
+        bool? StaleValueAsserted,
+        bool? ClaimedNoLongerKnown,
         int? OrderedPairsCorrect,
         int? OrderedPairsTotal,
         string? QuestionAsks,
@@ -253,15 +253,13 @@ internal static class TypedMemEvalVerdict
             };
 
             if (outcome is null)
-                return new Parsed(null, reasoning, false, false, null, null, null, "structured_outcome_out_of_enum");
+                return new Parsed(null, reasoning, null, null, null, null, null, "structured_outcome_out_of_enum");
 
             return new Parsed(
                 outcome,
                 reasoning,
-                root.TryGetProperty("stale_value_asserted", out var stale) &&
-                    stale.ValueKind == JsonValueKind.True,
-                root.TryGetProperty("claimed_no_longer_known", out var forgotten) &&
-                    forgotten.ValueKind == JsonValueKind.True,
+                ReadBoolean(root, "stale_value_asserted"),
+                ReadBoolean(root, "claimed_no_longer_known"),
                 ReadInt(root, "ordered_pairs_correct"),
                 ReadInt(root, "ordered_pairs_total"),
                 ReadQuestionAsks(root),
@@ -269,7 +267,11 @@ internal static class TypedMemEvalVerdict
         }
     }
 
-    private static Parsed Fail(string code) => new(null, null, false, false, null, null, null, code);
+    private static Parsed Fail(string code) => new(null, null, null, null, null, null, null, code);
+
+    private static bool? ReadBoolean(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? value.GetBoolean() : null;
 
     /// <summary>
     /// The discriminator branch, lower-cased, or null when the judge did not emit one. Never

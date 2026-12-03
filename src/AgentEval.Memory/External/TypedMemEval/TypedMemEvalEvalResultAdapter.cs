@@ -96,7 +96,9 @@ public static class TypedMemEvalEvalResultAdapter
                              acc.unrun + c.Unrun));
 
         var measured = totals.n - totals.inconclusive - totals.unrun;
-        var share = measured > 0 ? (double)totals.correct / measured : 0;
+        var withheld = results.Any(result => result.JudgeIntegrity?.LimitExceeded is true);
+        var hasScore = measured > 0 && !withheld;
+        var share = hasScore ? (double)totals.correct / measured : 0;
 
         var verticals = results
             .Select(r => r.TypedOutcomes!.Vertical)
@@ -126,20 +128,21 @@ public static class TypedMemEvalEvalResultAdapter
             Score: new EvalScore(
                 Value: share,
                 Ordinal: null,
-                Label: measured == 0 ? "inconclusive" : "aggregate",
-                Passed: measured > 0 && share >= passThreshold,
-                Threshold: passThreshold,
+                Label: hasScore ? "aggregate" : "inconclusive",
+                Passed: hasScore && share >= passThreshold,
+                Threshold: withheld ? null : passThreshold,
                 Severity: "none",
                 Confidence: null)
             {
-                Measurement = measured == 0 ? MeasurementState.NotMeasured : MeasurementState.Measured,
+                Measurement = hasScore ? MeasurementState.Measured : MeasurementState.NotMeasured,
             },
             Details: new EvalDetails(
                 Dimensions: dimensions,
                 Evidence: null,
                 Recommendations:
                 [
-                    "THIS NUMBER IS NOT A RESULT. It is a micro-average over "
+                    withheld ? "The aggregate was withheld because a vertical exceeded its judge-inconclusive limit."
+                    : "THIS NUMBER IS NOT A RESULT. It is a micro-average over "
                     + $"{measured} measured questions spanning {verticals.Count} verticals, and those "
                     + "verticals measure different constructs — arithmetic and forgetting are not "
                     + "two samples of one quantity. It exists because the score field is not "
@@ -197,6 +200,7 @@ public static class TypedMemEvalEvalResultAdapter
         // took a saturated full-haystack figure for a memory result. The shipped sidecar carries
         // all of it, so it travels with the projection.
         var context = SidecarContext.Load(typed.Vertical);
+        var withheld = result.JudgeIntegrity?.LimitExceeded is true;
 
         // EVERY QUESTION BECOMES A LEAF. Without this the tree is root -> shapes -> nothing:
         // a 50-question run renders three rows and no way to see which question did what, while
@@ -220,7 +224,8 @@ public static class TypedMemEvalEvalResultAdapter
                 subResults: QuestionNodes(
                     typed.Vertical, kv.Key, questionsByShape, judgeModel, passThreshold, now),
                 passThreshold: passThreshold,
-                now: now))
+                now: now,
+                withheld: withheld))
             .ToList();
 
         var dimensions = Vector(typed.Outcomes);
@@ -272,7 +277,8 @@ public static class TypedMemEvalEvalResultAdapter
             recommendations: [CitationRule, .. context.RootNotes()],
             subResults: shapeNodes,
             passThreshold: passThreshold,
-            now: now);
+            now: now,
+            withheld: withheld);
     }
 
     private static Dictionary<string, double> Vector(TypedMemEvalOutcomeCounts counts) => new()
@@ -610,7 +616,8 @@ public static class TypedMemEvalEvalResultAdapter
         IReadOnlyList<string>? recommendations,
         IReadOnlyList<EvalResult>? subResults,
         double passThreshold,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool withheld = false)
     {
         // Denominator is measured questions only. Counting the harness's own failures against the
         // system under test would report a judge outage as a memory regression.
@@ -621,8 +628,9 @@ public static class TypedMemEvalEvalResultAdapter
         // score's Measurement (not measured): emitting 0.0 as "fail" would make a judge outage
         // indistinguishable from a system that got every question wrong, which is the exact
         // confusion the Inconclusive and Unrun members exist to prevent.
-        var share = measured > 0 ? (double)counts.Correct / measured : 0;
-        var (label, passed, severity) = measured == 0
+        var hasScore = measured > 0 && !withheld;
+        var share = hasScore ? (double)counts.Correct / measured : 0;
+        var (label, passed, severity) = !hasScore
             ? ("inconclusive", false, "low")
             : share < passThreshold
                 ? ("fail", false, "medium")
@@ -633,7 +641,9 @@ public static class TypedMemEvalEvalResultAdapter
         // The vector reads as prose here rather than in Label, which the shipped result contract
         // restricts to that fixed vocabulary. It belongs somewhere a human sees, because a single
         // share cannot distinguish a system that abstained from one that confidently denied.
-        var vector = measured == 0
+        var vector = withheld
+            ? $"Score withheld because the judge-inconclusive limit was exceeded. Observed {measured} verdicts of {counts.N}."
+            : measured == 0
             ? $"not measured — {counts.Inconclusive} inconclusive, {counts.Unrun} unrun of {counts.N}"
             : $"correct {counts.Correct}/{measured} · wrong {counts.Wrong} · " +
               $"abstained {counts.Abstained} · missed {counts.Missed}" +
@@ -654,12 +664,12 @@ public static class TypedMemEvalEvalResultAdapter
                 Ordinal: null,
                 Label: label,
                 Passed: passed,
-                Threshold: passThreshold,
+                Threshold: withheld ? null : passThreshold,
                 Severity: severity,
                 Confidence: null)
             {
                 // Nothing measured: the share is a placeholder 0, and the node is not measured.
-                Measurement = measured == 0 ? MeasurementState.NotMeasured : MeasurementState.Measured,
+                Measurement = hasScore ? MeasurementState.Measured : MeasurementState.NotMeasured,
             },
             Details: new EvalDetails(
                 Dimensions: extra ?? Vector(counts),

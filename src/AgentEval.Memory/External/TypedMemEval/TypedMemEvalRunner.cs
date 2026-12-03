@@ -175,6 +175,7 @@ public sealed class TypedMemEvalRunner
 
         onPrepared?.Invoke(new ExternalBenchmarkPlan(options, entries, corpusJson));
         var judge = new TypedMemEvalJudge(_judgeClient, NullLogger<TypedMemEvalJudge>.Instance);
+        var roleModels = BenchmarkRoleModels.Capture(options, agent, _judgeClient);
         var answerSampling = AnswerSamplingCoordinator.Create(options);
         var results = new List<QuestionResult>(entries.Count);
         var details = new Dictionary<string, TypedMemEvalQuestionDetail>(StringComparer.Ordinal);
@@ -320,6 +321,8 @@ public sealed class TypedMemEvalRunner
                 JudgePrimaryLlmCallCount = judgment.PrimaryLlmCallCount,
                 JudgeRetryLlmCallCount = judgment.RetryLlmCallCount,
                 JudgeAttemptsUsed = judgment.AttemptsUsed,
+                JudgeDispatches = judgment.JudgeDispatches,
+                JudgeVerdict = judgment.JudgeVerdict,
                 JudgeSystemFingerprint = judgment.SystemFingerprint,
                 AgentSystemFingerprint = ProviderFingerprint.FromAgentResponse(response.AdditionalProperties),
                 JudgeTokensUsed = judgment.TokensUsed,
@@ -362,7 +365,8 @@ public sealed class TypedMemEvalRunner
                     QuestionsTotal = baseline.Total,
                     MaximumCorrectFromGuessing = baseline.Guessing,
                 }
-                : null);
+                : null,
+            roleModels);
     }
 
     private string? InjectHistory(

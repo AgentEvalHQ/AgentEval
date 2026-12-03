@@ -167,6 +167,22 @@ Configure retained judge information separately:
 | `Explanation` | Outcome plus bounded explanation |
 | `Raw` | Bounded raw judge response; use only with an explicit data-handling decision |
 
+### Exact question selection
+
+Use `--question-ids ID1 ID2` or `--question-ids-file questions.txt` to run a specific list in the supplied order. The UTF-8 file takes one case-sensitive ID per line. An exact selection replaces the preset's sampling and applies to both arms of a paired run. The prepared plan and report preserve the order, and run provenance records the selection fingerprint. Unknown and duplicate IDs reject the selection before benchmark calls. Library callers set `ExternalBenchmarkOptions.QuestionIds` and leave the sampling overrides unset.
+
+Use `--capture-role-models` or `ExternalBenchmarkOptions.CaptureRoleModels` to record answer and judge model/provider metadata in each arm. The configured answer identity and the identities advertised by the adapter and judging client are separate fields. Missing metadata stays absent. The fields describe the client configuration and metadata available at the start of the arm.
+
+### Judge budgets and inconclusive limits
+
+`--judge-max-output-tokens` sets the initial judge budget and records the budget and outcome of each dispatch. LongMemEval keeps its bounded doubling on logical retries. Format fallbacks use the budget of the current attempt.
+
+`--max-inconclusive 2` permits up to two judge-inconclusive questions. `--max-inconclusive 5%` applies the same test to the selected applicable questions in each arm. Equality passes the limit. A recovered retry leaves the question measured. When a run exceeds the limit, the CLI reports **NOT CLEAN**, withholds headline accuracy, and keeps the observed rows and final reason counts. Either arm can make paired execution inconclusive.
+
+The library equivalents are `ExternalBenchmarkOptions.CaptureJudgeDispatches` and `MaxInconclusive`. AEF records the opt-in summary in `agenteval.memoryJudgeIntegrity` and per-question dispatches in `agenteval.memoryJudgeDispatches`. Those fields contain budgets and outcome codes. The existing output controls govern the underlying native report.
+
+Use `--capture-judge-verdict` or `ExternalBenchmarkOptions.CaptureJudgeVerdict` to record the terminal judge decision. The versioned `JudgeVerdict` field identifies the parser contract and records a parsed decision, rejected response, provider failure, or predicate combination. For a decomposed question, predicate indices link the terminal decisions to their dispatch history when both options are enabled. The verdict contains closed diagnostics and appears in AEF case extension `agenteval.memoryJudgeVerdict` even with AEF content capture off.
+
 ## Retrieval evidence modes
 
 Evidence instrumentation is optional and cannot change correctness:

@@ -141,15 +141,7 @@ public static partial class LongMemEvalBenchmark
     /// and override individual fields via <c>with</c> expressions without re-specifying
     /// the full <see cref="ExternalBenchmarkOptions"/> record.
     /// </remarks>
-    public static ExternalBenchmarkOptions SubsetOptions => new()
-    {
-        MaxQuestions = SubsetMaxQuestions,
-        StratifiedSampling = true,
-        RandomSeed = SubsetRandomSeed,
-        PreserveSessionBoundaries = true,
-        IncludeTimestamps = true,
-        DatasetMode = "Subset"
-    };
+    public static ExternalBenchmarkOptions SubsetOptions => CreatePresetOptions(full: false);
 
     /// <summary>
     /// Returns a <see cref="AgentEval.Memory.External.LongMemEval.LongMemEvalBenchmarkRunner"/>
@@ -201,12 +193,25 @@ public static partial class LongMemEvalBenchmark
     /// Returns the pre-configured <see cref="ExternalBenchmarkOptions"/> that the
     /// <see cref="Full"/> preset passes to <c>RunAsync</c>.
     /// </summary>
-    public static ExternalBenchmarkOptions FullOptions => new()
+    public static ExternalBenchmarkOptions FullOptions => CreatePresetOptions(full: true);
+
+    /// <summary>Creates LongMemEval preset options with optional judge settings and an exact question selection.</summary>
+    public static ExternalBenchmarkOptions CreatePresetOptions(bool full, int? judgeMaxOutputTokens = null,
+        JudgeInconclusiveLimit? maxInconclusive = null, IReadOnlyList<string>? questionIds = null,
+        bool captureRoleModels = false, bool captureJudgeVerdict = false) => new()
     {
-        MaxQuestions = null,          // run all questions in the dataset
-        StratifiedSampling = true,
+        MaxQuestions = full || questionIds is not null ? null : SubsetMaxQuestions,
+        QuestionIds = questionIds,
+        StratifiedSampling = questionIds is null,
+        RandomSeed = full || questionIds is not null ? null : SubsetRandomSeed,
         PreserveSessionBoundaries = true,
         IncludeTimestamps = true,
-        DatasetMode = "Full"
+        DatasetMode = full ? "Full" : "Subset",
+        JudgeMaxOutputTokens = judgeMaxOutputTokens ?? ExternalBenchmarkOptions.DefaultJudgeMaxOutputTokens,
+        CaptureJudgeDispatches = judgeMaxOutputTokens.HasValue,
+        CaptureRoleModels = captureRoleModels,
+        CaptureJudgeVerdict = captureJudgeVerdict,
+        MaxInconclusive = maxInconclusive,
+        RunProvenanceMode = questionIds is null ? RunProvenanceMode.None : RunProvenanceMode.PromptsOnly
     };
 }

@@ -29,6 +29,7 @@
          by a path that may or may not still point at the same file. Each vertical ships its
          corpus plus a .meta.json sidecar carrying calibration and probe records. -->
     <EmbeddedResource Include="Data\typedmemeval\**\*.json" />
+    <EmbeddedResource Include="Data\identity\*.json" />
   </ItemGroup>
 
   <ItemGroup>

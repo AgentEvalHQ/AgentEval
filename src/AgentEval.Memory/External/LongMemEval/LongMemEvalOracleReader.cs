@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 AgentEval Contributors
 
+using AgentEval.Comparison;
 using AgentEval.Core;
 using Microsoft.Extensions.AI;
 
@@ -30,7 +31,7 @@ namespace AgentEval.Memory.External.LongMemEval;
 /// </remarks>
 public sealed class LongMemEvalOracleReader
     : IEvaluableAgent, IHistoryInjectableAgent, ITimestampedHistoryInjectableAgent,
-      ISessionResettableAgent, IAnswerSamplingConfigurableAgent
+      ISessionResettableAgent, IAnswerSamplingConfigurableAgent, IModelIdentifiable
 {
     private readonly IChatClient _answerClient;
     private readonly List<(string UserMessage, string AssistantResponse)> _history = [];
@@ -45,6 +46,12 @@ public sealed class LongMemEvalOracleReader
 
     /// <inheritdoc/>
     public string Name => "LongMemEval Oracle Reader";
+
+    string IModelIdentifiable.ModelId => _answerClient.GetService<ChatClientMetadata>()?.DefaultModelId ?? string.Empty;
+
+    string IModelIdentifiable.ModelDisplayName => Name;
+
+    string? IModelIdentifiable.ProviderName => _answerClient.GetService<ChatClientMetadata>()?.ProviderName;
 
     /// <inheritdoc/>
     public void InjectConversationHistory(

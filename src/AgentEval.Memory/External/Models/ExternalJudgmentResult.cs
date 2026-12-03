@@ -73,6 +73,14 @@ public class ExternalJudgmentResult
     /// </summary>
     public int AttemptsUsed { get; init; }
 
+    /// <summary>Judge client dispatches in call order when explicitly captured.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<JudgeDispatch>? JudgeDispatches { get; init; }
+
+    /// <summary>Terminal parser observation, when verdict capture is enabled.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BenchmarkJudgeVerdict? JudgeVerdict { get; init; }
+
     /// <summary>
     /// The provider's backend build identifier for the judge call (OpenAI's
     /// <c>system_fingerprint</c>), or null when the provider did not return one.

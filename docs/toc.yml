@@ -218,6 +218,8 @@
       href: benchmarks/typedmemeval/getting-started.md
     - name: AEF diagnostics
       href: benchmarks/typedmemeval/aef-diagnostics.md
+  - name: Identity Benchmark
+    href: benchmarks/identity/getting-started.md
   - name: Memory Benchmark
     items:
     - name: Getting Started

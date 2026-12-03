@@ -71,6 +71,8 @@ public class ChatClientAgentAdapter
     /// <summary>The agent's existing report label, separate from its pricing identity.</summary>
     public string ModelDisplayName => Name;
 
+    string? IModelIdentifiable.ProviderName => _chatClient.GetService<ChatClientMetadata>()?.ProviderName;
+
     /// <inheritdoc />
     public async Task<AgentResponse> InvokeAsync(string prompt, CancellationToken cancellationToken = default)
     {

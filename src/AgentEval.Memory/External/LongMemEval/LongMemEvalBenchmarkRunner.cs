@@ -119,7 +119,8 @@ public partial class LongMemEvalBenchmarkRunner : IExternalBenchmarkRunner
         // 1. Load data
         var loaded = LoadEntries(options);
         onPrepared?.Invoke(new ExternalBenchmarkPlan(options, loaded.Entries));
-        return await RunSelectedAsync(agent, options, loaded.Entries, executionLabel: null, ct, loaded, onCompleted: onCompleted);
+        return await RunSelectedAsync(agent, options, loaded.Entries, executionLabel: null, ct, loaded,
+            onCompleted: onCompleted, requestedAnswerModel: config.ModelId);
     }
 
     private async Task<ExternalBenchmarkResult> RunSelectedAsync(
@@ -130,13 +131,15 @@ public partial class LongMemEvalBenchmarkRunner : IExternalBenchmarkRunner
         CancellationToken ct,
         LoadedDataset? dataset = null,
         OracleProjectionReport? oracleProjection = null,
-        Action<QuestionResult>? onCompleted = null)
+        Action<QuestionResult>? onCompleted = null,
+        string? requestedAnswerModel = null)
     {
         _logger.LogInformation(
             "LongMemEval: loaded {Count} questions ({Mode} mode, stratified={Stratified})",
             entries.Count, options.DatasetMode, options.StratifiedSampling);
 
         var judge = new LongMemEvalJudge(_chatClient, NullLogger<LongMemEvalJudge>.Instance);
+        var roleModels = BenchmarkRoleModels.Capture(options, agent, _chatClient, requestedAnswerModel);
         // Null unless the caller asked to pin the answer model, so a default run neither touches the
         // agent's capability surface nor reads its property bag.
         var answerSampling = AnswerSamplingCoordinator.Create(options);
@@ -334,6 +337,8 @@ public partial class LongMemEvalBenchmarkRunner : IExternalBenchmarkRunner
                 JudgePrimaryLlmCallCount = judgment.PrimaryLlmCallCount,
                 JudgeRetryLlmCallCount = judgment.RetryLlmCallCount,
                 JudgeAttemptsUsed = judgment.AttemptsUsed,
+                JudgeDispatches = judgment.JudgeDispatches,
+                JudgeVerdict = judgment.JudgeVerdict,
                 JudgeSystemFingerprint = judgment.SystemFingerprint,
                 // Reading the agent's property bag is itself an observation of the agent, and with
                 // provenance off AgentEval must not touch it at all — see
@@ -376,7 +381,7 @@ public partial class LongMemEvalBenchmarkRunner : IExternalBenchmarkRunner
         // 3. Aggregate results
         return AggregateResults(
             questionResults, options, totalStopwatch.Elapsed, executionLabel, dataset, oracleProjection,
-            grounding?.Build());
+            grounding?.Build(), roleModels);
     }
 
     /// <summary>
@@ -418,7 +423,8 @@ public partial class LongMemEvalBenchmarkRunner : IExternalBenchmarkRunner
         string? executionLabel,
         LoadedDataset? dataset = null,
         OracleProjectionReport? oracleProjection = null,
-        TemporalGroundingReport? temporalGrounding = null)
+        TemporalGroundingReport? temporalGrounding = null,
+        BenchmarkRoleModels? roleModels = null)
     {
         bool IsScored(QuestionResult question) =>
             question.Correct.HasValue ||
@@ -518,7 +524,9 @@ public partial class LongMemEvalBenchmarkRunner : IExternalBenchmarkRunner
             // dataset file behind it.
             dataset is null ? null : questionResults.Select(q => q.QuestionId),
             dataset?.Identifier,
-            dataset?.PrecomputedSha256);
+            dataset?.PrecomputedSha256,
+            recordExactSelection: options.QuestionIds is not null,
+            roleModels: roleModels);
 
         var benchmarkName = options.DatasetMode != null
             ? $"LongMemEval-{options.DatasetMode} {questionResults.Count}q"
@@ -526,12 +534,15 @@ public partial class LongMemEvalBenchmarkRunner : IExternalBenchmarkRunner
         if (!string.IsNullOrWhiteSpace(executionLabel))
             benchmarkName += $" ({executionLabel})";
 
+        var judgeIntegrity = BenchmarkJudgeIntegrity.Create(questionResults, options);
+        var judgeLimitExceeded = judgeIntegrity?.LimitExceeded is true;
         return new ExternalBenchmarkResult
         {
             BenchmarkId = BenchmarkId,
             BenchmarkName = benchmarkName,
-            OverallAccuracy = overallAccuracy,
-            TaskAveragedAccuracy = taskAveraged,
+            OverallAccuracy = judgeLimitExceeded ? null : overallAccuracy,
+            TaskAveragedAccuracy = judgeLimitExceeded ? null : taskAveraged,
+            JudgeIntegrity = judgeIntegrity,
             PerTypeResults = perType,
             QuestionResults = questionResults,
             SelectedQuestions = questionResults.Count,

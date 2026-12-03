@@ -58,6 +58,7 @@ LongMemEvalBenchmarkDemo                       11  needs a chat provider
 RunSingleBenchmark                             11  needs a chat provider
 LongMemEvalBaselineRepro                       11  needs a chat provider
 TypedMemEvalBaselineDemo                       11  needs a chat provider
+IdentityBenchmarkDemo                          11  needs a chat provider, or run explicitly with --mock
 RegistryDiscoveryBenchmark                      0  offline: walks the benchmark registry
 PerformanceBenchmarkSample                     11  needs a chat provider
 AgenticBenchmarkSample                         11  needs a chat provider

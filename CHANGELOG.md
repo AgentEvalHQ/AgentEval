@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Add the standalone experimental Identity memory benchmark. The 30-question pilot measures answer attribution and forbidden reader context separately. Run it from the CLI or use sample G12 to export JSON, HTML, PDF, and sealed AEF.
+- Identity accepts an explicitly pinned holdout with a separately issued corpus, two-owner subject sessions, and offline calibration from sealed reference-arm evidence.
+- LongMemEval and TypedMemEval can record a versioned terminal judge verdict and parse state. Enable it with `--capture-judge-verdict` to see parsed outcomes, safe failure codes, and available rubric diagnostics in the result and AEF.
+- LongMemEval and TypedMemEval can record content-free judge dispatch diagnostics, including output budgets, format fallback, cutoffs and retries. Opt in with a custom judge budget or an inconclusive limit on the CLI, and retain the evidence if the limit withholds the headline score. Default scoring and serialization are preserved.
+- LongMemEval and TypedMemEval support exact ordered question selection from the CLI or library and opt-in model/provider provenance for answer and judge roles. Invalid, duplicate and unknown selections fail before benchmark calls.
+
 ## [1.0.0]
 
 First stable release of AgentEval. Stable library APIs and documented CLI commands, options and exit codes follow the 1.x compatibility promise; existing Beta/Experimental fronts and `[Experimental]` APIs retain their exceptions. AEF 1.0 is frozen by its separate `aef-1.0` tag and corpus digest.
