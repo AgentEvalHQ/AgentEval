@@ -237,6 +237,9 @@ public sealed class NothingMeasuredAggregationCensusTests
         ["AgentEval.MAF.Gatekeeper.GateReplayComparison"] = "count: verdicts that differ between two gate configurations on the same traffic",
 
         // Memory
+        ["AgentEval.Memory.External.Identity.IdentityExposureSummary"] = "DTO of IdentityBenchmark (row B-12); no rate without known exposure observations",
+        ["AgentEval.Memory.External.Identity.IdentityRunResult"] = "run DTO of IdentityBenchmark (row B-12); carries the summary",
+        ["AgentEval.Memory.External.Identity.IdentitySummary"] = "cohort DTO of IdentityBenchmark (row B-12); no accuracy without a measured result",
         ["AgentEval.Memory.External.LongMemEval.LongMemEvalPentagonMapper"] = "averages only the types that have an accuracy; an axis with none is left out",
         ["AgentEval.Memory.External.Models.ExternalBenchmarkResult"] = "DTO: OverallAccuracy is null when nothing was scored (row B-11)",
         ["AgentEval.Memory.External.Models.ExternalJudgmentResult"] = "one judgment: Correct and RawScore are null when the judge gave none",
