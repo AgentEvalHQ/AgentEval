@@ -18,7 +18,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace AgentEval.Samples;
 
 /// <summary>
-/// G12. Exercise two context policies and export sealed AEF, JSON, HTML and PDF.
+/// T1. Exercise two context policies and export sealed AEF, JSON, HTML and PDF.
 /// Use --preset pilot to select all 30 questions and --mock to run the local control fixture.
 /// </summary>
 public static class IdentityBenchmarkDemo
@@ -31,7 +31,7 @@ public static class IdentityBenchmarkDemo
         var mock = AIConfig.UseMock;
         var pilot = string.Equals(Environment.GetEnvironmentVariable("AGENTEVAL_SAMPLES_PRESET"),
             "pilot", StringComparison.OrdinalIgnoreCase);
-        Console.WriteLine("G12 · Identity Benchmark");
+        Console.WriteLine("T1 · Identity Benchmark");
         if (!mock && !AIConfig.IsConfigured)
         {
             AIConfig.PrintMissingCredentialsWarning();

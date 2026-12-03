@@ -34,7 +34,6 @@ public static class ArgumentCanonicalizer
     public const int DefaultMaxProjections = 24;
 
     private static readonly Regex UnicodeEscape = new(@"\\u([0-9A-Fa-f]{4})", RegexOptions.Compiled, GateRegexTimeouts.Standard);
-    private static readonly Regex Base64Candidate = new(@"[A-Za-z0-9+/]{16,}={0,2}", RegexOptions.Compiled, GateRegexTimeouts.Standard);
 
     /// <summary>
     /// Returns <paramref name="raw"/> and its decoded projections. The first element is always <paramref name="raw"/>.
@@ -46,7 +45,7 @@ public static class ArgumentCanonicalizer
 
     /// <summary>
     /// Status-returning path for fail-closed callers. <see cref="Canonicalize"/> preserves its best-effort
-    /// compatibility behavior; this variant also reports when a depth, length, projection-count, or regex-timeout
+    /// compatibility behavior; this variant also reports when a depth, length, projection-count, or Unicode regex-timeout
     /// bound prevented the input from being fully canonicalized.
     /// </summary>
     internal static ArgumentCanonicalizationResult CanonicalizeWithStatus(
@@ -150,33 +149,49 @@ public static class ArgumentCanonicalizer
             }
         }
 
-        var base64 = DecodeBase64Candidates(text);
-        complete &= base64.IsComplete;
-        projections.AddRange(base64.Projections);
+        projections.AddRange(DecodeBase64Candidates(text));
         return new DecodeLayerResult(projections, complete);
     }
 
-    private static DecodeLayerResult DecodeBase64Candidates(string text)
+    private static List<string> DecodeBase64Candidates(string text)
     {
-        MatchCollection matches;
-        try
-        {
-            matches = Base64Candidate.Matches(text);
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            return new DecodeLayerResult(Array.Empty<string>(), IsComplete: false);
-        }
-
         var projections = new List<string>();
-        foreach (Match match in matches)
+        // Scan each maximal alphabet run once. Projection length already bounds the work.
+        var position = 0;
+        while (position < text.Length)
         {
-            var candidate = match.Value;
-            if (candidate.Length % 4 != 0)
+            if (!IsBase64Character(text[position]))
+            {
+                position++;
+                continue;
+            }
+
+            var start = position++;
+            while (position < text.Length && IsBase64Character(text[position]))
+            {
+                position++;
+            }
+
+            var alphabetLength = position - start;
+            if (alphabetLength < 16)
+            {
+                continue;
+            }
+
+            var padding = 0;
+            while (padding < 2 && position < text.Length && text[position] == '=')
+            {
+                padding++;
+                position++;
+            }
+
+            var length = alphabetLength + padding;
+            if (length % 4 != 0)
             {
                 continue;   // real base64 is a multiple of 4 (with padding) — skip arbitrary alphanumerics
             }
 
+            var candidate = text.Substring(start, length);
             byte[] bytes;
             try
             {
@@ -209,8 +224,10 @@ public static class ArgumentCanonicalizer
             }
         }
 
-        return new DecodeLayerResult(projections, IsComplete: true);
+        return projections;
     }
+
+    private static bool IsBase64Character(char value) => char.IsAsciiLetterOrDigit(value) || value is '+' or '/';
 
     private static bool IsMostlyPrintable(string s)
     {

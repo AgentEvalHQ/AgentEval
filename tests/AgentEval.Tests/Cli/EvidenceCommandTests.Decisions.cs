@@ -204,7 +204,7 @@ public sealed partial class EvidenceCommandTests
         File.WriteAllText(catalogue, """{"schemaVersion":"1.0","requirements":[{"id":"team:quality","selector":{"lane":"quality","metric":"m","path":"quality"},"acceptance":{"kind":"threshold","operator":">=","value":0.8},"aggregation":{"kind":"all","missing":"not_measured"},"freshnessSeconds":86400}]}""");
         fixture = fixture with { Selection = fixture.Selection with
         { Catalogue = catalogue, ExpectedCatalogue = new RequirementCatalogueReader().Read(File.ReadAllBytes(catalogue)).Digest } };
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256); // DevSkim: ignore DS440100 — AEF requires P-256 and the test generates a fresh key.
         var keyPath = Path.Combine(_temporary, "test-key.pem"); File.WriteAllText(keyPath, key.ExportPkcs8PrivateKeyPem());
         var policy = trusted ? new TrustPolicy([new TrustedKey("local-reviewer", PublicKeyInfo.FromPem(key.ExportSubjectPublicKeyInfoPem()), ["requirements:waive:team:quality"])]) : TrustPolicy.Empty;
         var policyPath = Path.Combine(_temporary, "test-policy.json"); File.WriteAllText(policyPath, policy.ToJson().ToJsonString());

@@ -95,7 +95,8 @@ public sealed class DecideCommandTests : IDisposable
     [Fact]
     public void Run_TrustedSignedRequirementWaiver_ReportsActualVerifiedIdentityAndScopedAuthority()
     {
-        CreateRun(); using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        CreateRun();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256); // DevSkim: ignore DS440100 — AEF requires P-256 and the test generates a fresh key.
         File.WriteAllText(KeyPath,key.ExportPkcs8PrivateKeyPem());
         var policy = new TrustPolicy([new TrustedKey("reviewer-1",PublicKeyInfo.FromPem(key.ExportSubjectPublicKeyInfoPem()),["requirements:waive:REQ-42"])]);
         var path = _directory + ".policy.json";File.WriteAllText(path,policy.ToJson().ToJsonString());var output = new StringWriter();

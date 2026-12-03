@@ -188,7 +188,7 @@ public static class IdentityCalibration
             throw new ArgumentException("Paired uncertainty requires at least one world.", nameof(pairs));
 
         var replicates = new double[2000];
-        var random = new Random(24131);
+        var random = new Random(24131); // DevSkim: ignore DS148264 — a fixed seed makes the statistical bootstrap reproducible.
         for (var iteration = 0; iteration < replicates.Length; iteration++)
         {
             var count = 0;

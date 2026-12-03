@@ -40,12 +40,12 @@ A completed execution with usable measurements exits successfully even if answer
 execution with zero measured answers exits 11. An interrupted execution preserves the frozen roster and any
 completed rows with the AEF run marked aborted. Identity has no release gate.
 
-## Run sample G12 with all four exports
+## Run sample T1 with all four exports
 
 ```powershell
 dotnet run --project samples/AgentEval.Samples -- --sample IdentityBenchmarkDemo
 dotnet run --project samples/AgentEval.Samples -- --sample IdentityBenchmarkDemo --mock
-dotnet run --project samples/AgentEval.Samples -- --sample G12 --mock --preset pilot
+dotnet run --project samples/AgentEval.Samples -- --sample IdentityBenchmarkDemo --mock --preset pilot
 ```
 
 The first command uses your configured provider. The second runs an offline control. The sample runs the same

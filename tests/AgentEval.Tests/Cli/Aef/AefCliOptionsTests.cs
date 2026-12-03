@@ -102,7 +102,7 @@ public sealed class AefCliOptionsTests
         var keyFile = Path.GetTempFileName();
         try
         {
-            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256); // DevSkim: ignore DS440100 — AEF requires P-256 and the test generates a fresh key.
             File.WriteAllText(keyFile, key.ExportPkcs8PrivateKeyPem());
             var exit = await controls.InvokeAsync(command.Parse(["--aef-key", keyFile]), async () =>
             {
