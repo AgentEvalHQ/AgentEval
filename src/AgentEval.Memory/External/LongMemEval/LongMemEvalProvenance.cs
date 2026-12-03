@@ -117,7 +117,8 @@ internal static class LongMemEvalProvenance
     /// <summary>
     /// Builds the provenance record for a run. <paramref name="datasetPath"/>,
     /// <paramref name="datasetQuestionCount"/> and <paramref name="selectedQuestionIds"/> are only
-    /// consulted under <see cref="RunProvenanceMode.Full"/>.
+    /// consulted under <see cref="RunProvenanceMode.Full"/>, except for the question hash when
+    /// the caller explicitly records an exact selection.
     /// </summary>
     internal static BenchmarkRunProvenance? Capture(
         RunProvenanceMode mode,
@@ -125,10 +126,16 @@ internal static class LongMemEvalProvenance
         int? datasetQuestionCount,
         IEnumerable<string>? selectedQuestionIds,
         string? datasetIdentifier = null,
-        string? precomputedDatasetSha256 = null)
+        string? precomputedDatasetSha256 = null,
+        bool recordExactSelection = false,
+        BenchmarkRoleModels? roleModels = null)
     {
         if (mode == RunProvenanceMode.None)
-            return null;
+        {
+            if (roleModels is null && (!recordExactSelection || selectedQuestionIds is null))
+                return null;
+            mode = RunProvenanceMode.PromptsOnly;
+        }
 
         var promptFingerprint = ComputeJudgePromptFingerprint();
         var version = TryGetAgentEvalVersion();
@@ -140,7 +147,11 @@ internal static class LongMemEvalProvenance
                 Mode = mode,
                 JudgePromptFingerprint = promptFingerprint,
                 JudgePromptTemplateNames = TemplateNames,
-                AgentEvalVersion = version
+                AgentEvalVersion = version,
+                RoleModels = roleModels,
+                SelectedQuestionIdFingerprint = recordExactSelection && selectedQuestionIds is not null
+                    ? ComputeSelectedIdFingerprint(selectedQuestionIds)
+                    : null
             };
         }
 
@@ -168,6 +179,7 @@ internal static class LongMemEvalProvenance
             JudgePromptFingerprint = promptFingerprint,
             JudgePromptTemplateNames = TemplateNames,
             AgentEvalVersion = version,
+            RoleModels = roleModels,
             DatasetPath = datasetPath,
             DatasetIdentifier = datasetIdentifier,
             DatasetSha256 = datasetHash,

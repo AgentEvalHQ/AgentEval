@@ -181,6 +181,15 @@ keeps each sample's output (by default under the system temp folder). CI runs it
 | 9 | **Run Single Benchmark** | Pick Quick/Standard/Full, run, save baseline, view report | Yes | 8 min |
 | 10 | **LongMemEval Baseline Repro** | Reproduce the GPT-4o paper baseline (TextBlob mode) | Yes | 20 min |
 | 11 | **TypedMemEval Baseline** | A score beside its chance floor, its own condition's ceiling (V8), and what a *retrieving* system faces — no aggregate score | Yes | 10 min |
+| 12 | **Identity Benchmark** | Run the same namesake question under two policies and export JSON, HTML, PDF, and sealed AEF | Configured chat provider or `--mock` | Under 1 min |
+
+Run G12 with `dotnet run --project samples/AgentEval.Samples -- --sample IdentityBenchmarkDemo`.
+Append `--mock` for the offline fixture. Both arms score the fixture answer as correct. The name-only arm also
+exposes a forbidden fact in the reader's context. The sample prints paths under `.agenteval/identity-samples/`
+and a command to verify each AEF run. [Identity benchmark guide](../../docs/benchmarks/identity/getting-started.md)
+
+Run all 30 pilot questions in each arm with `dotnet run --project samples/AgentEval.Samples -- --sample G12 --mock --preset pilot`.
+The reader and judge use scripted replies. The benchmark still selects and records the actual reader context for each question.
 
 ### H — Benchmarks  ★ JSON + HTML (+ PDF) for every registered family
 

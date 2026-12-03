@@ -101,7 +101,30 @@ public static class LongMemEvalDataLoader
             ?? throw new InvalidOperationException("Failed to deserialize LongMemEval dataset.");
 
         totalQuestionsInFile = entries.Count;
+        if (options.QuestionIds is { } ids)
+        {
+            options.ValidateQuestionSelection();
+            return SelectExact(entries, ids);
+        }
         return Sample(entries, options);
+    }
+
+    private static IReadOnlyList<LongMemEvalEntry> SelectExact(
+        List<LongMemEvalEntry> entries, IReadOnlyList<string> ids)
+    {
+        var byId = entries.ToLookup(entry => entry.QuestionId, StringComparer.Ordinal);
+        var selected = new List<LongMemEvalEntry>(ids.Count);
+        for (int i = 0; i < ids.Count; i++)
+        {
+            var matches = byId[ids[i]];
+            int count = matches.Count();
+            if (count != 1)
+                throw new BenchmarkQuestionSelectionException(
+                    $"the ID at position {i + 1} matches {count} source questions",
+                    "check the literal question ID and corpus revision");
+            selected.Add(matches.Single());
+        }
+        return selected;
     }
 
     /// <summary>

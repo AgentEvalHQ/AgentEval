@@ -263,11 +263,35 @@ command agenteval
                 option --limit Int32? [1..1]
                 option --out String [1..1]
                 option --root String [1..1]
+        command identity
+            option --aef DirectoryInfo [1..1]
+            option --arm String [1..1]
+            option --dry-run Boolean [0..1] default=false
+            option --holdout FileInfo [1..1]
+            option --holdout-sha256 String [1..1]
+            option --list-cases Boolean [0..1] default=false
+            option --no-aef Boolean [0..1] default=false
+            option --question-ids String[] [1..100000]
+            option --question-ids-file FileInfo [1..1]
+            option --root String [1..1]
+            option --subject String [1..1]
+            option --subject-version String [1..1]
+            command calibrate
+                option --holdout FileInfo [1..1] required
+                option --holdout-sha256 String [1..1] required
+                option --runs DirectoryInfo[] [1..100000] required
+                option --wrong-weight Int32? [1..1]
         command longmemeval
             option --aef DirectoryInfo [1..1]
+            option --capture-judge-verdict Boolean [0..1] default=false
+            option --capture-role-models Boolean [0..1] default=false
+            option --judge-max-output-tokens Int32? [1..1]
+            option --max-inconclusive String [1..1]
             option --no-aef Boolean [0..1] default=false
             option --paired-oracle Boolean [0..1] default=false
             option --preset String [1..1]
+            option --question-ids String[] [1..100000]
+            option --question-ids-file FileInfo [1..1]
             option --root String [1..1]
             option --subject String [1..1]
             option --subject-version String [1..1]
@@ -419,8 +443,14 @@ command agenteval
             option --subject-version String [1..1]
         command typedmemeval
             option --aef DirectoryInfo [1..1]
+            option --capture-judge-verdict Boolean [0..1] default=false
+            option --capture-role-models Boolean [0..1] default=false
             option --evidence-detail String [1..1]
+            option --judge-max-output-tokens Int32? [1..1]
+            option --max-inconclusive String [1..1]
             option --no-aef Boolean [0..1] default=false
+            option --question-ids String[] [1..100000]
+            option --question-ids-file FileInfo [1..1]
             option --root String [1..1]
             option --subject String [1..1]
             option --subject-version String [1..1]

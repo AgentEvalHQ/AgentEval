@@ -3,6 +3,7 @@
 // Licensed under the MIT License.
 
 using System.Text.Json;
+using AgentEval.Cli.Infrastructure;
 using AgentEval.Core;
 using AgentEval.Core.Benchmarks;
 using AgentEval.Memory.External.Models;
@@ -73,9 +74,21 @@ public static class BenchTypedMemEvalCommand
     /// shape independently in their own facade — the mapping was faithful in both codebases and
     /// neither caller ever set the field.
     /// </remarks>
-    internal static TypedMemEvalOptions? BuildRunOptions(bool captureEvidenceContent)
-        => captureEvidenceContent
-            ? new TypedMemEvalOptions { EvidenceCaptureMode = EvidenceCaptureMode.Full }
+    internal static TypedMemEvalOptions? BuildRunOptions(bool captureEvidenceContent,
+        int? judgeMaxOutputTokens = null, JudgeInconclusiveLimit? maxInconclusive = null,
+        IReadOnlyList<string>? questionIds = null, bool captureRoleModels = false, bool captureJudgeVerdict = false)
+        => captureEvidenceContent || judgeMaxOutputTokens.HasValue || maxInconclusive.HasValue ||
+            questionIds is not null || captureRoleModels || captureJudgeVerdict
+            ? new TypedMemEvalOptions
+            {
+                EvidenceCaptureMode = captureEvidenceContent ? EvidenceCaptureMode.Full : EvidenceCaptureMode.References,
+                JudgeMaxOutputTokens = judgeMaxOutputTokens ?? TypedMemEvalOptions.DefaultJudgeMaxOutputTokens,
+                CaptureJudgeDispatches = judgeMaxOutputTokens.HasValue,
+                CaptureRoleModels = captureRoleModels,
+                CaptureJudgeVerdict = captureJudgeVerdict,
+                MaxInconclusive = maxInconclusive,
+                QuestionIds = questionIds
+            }
             : null;
 
     /// <summary>Internal overload exposed for tests; allows chat-client injection.</summary>
@@ -89,7 +102,9 @@ public static class BenchTypedMemEvalCommand
         DirectoryInfo? aef = null,
         bool noAef = false,
         string? subjectVersion = null,
-        Action<QuestionResult>? onQuestionCompleted = null, IOutputStore? storeOverride = null)
+        Action<QuestionResult>? onQuestionCompleted = null, IOutputStore? storeOverride = null,
+        int? judgeMaxOutputTokens = null, JudgeInconclusiveLimit? maxInconclusive = null,
+        IReadOnlyList<string>? questionIds = null, bool captureRoleModels = false, bool captureJudgeVerdict = false)
     {
         if (string.IsNullOrWhiteSpace(subject))
         {
@@ -175,6 +190,8 @@ public static class BenchTypedMemEvalCommand
 
         Console.WriteLine($"Running {descriptor.DisplayName} {descriptor.Revision} for subject '{subject}' against {deployment}...");
         Console.WriteLine($"   Corpus:              {descriptor.CorpusId} ({descriptor.QuestionCount} embedded questions, no download)");
+        if (questionIds is not null)
+            Console.WriteLine($"   Exact selection:     {questionIds.Count} questions");
         Console.WriteLine($"   Grounding:           {descriptor.RequiredGrounding}");
         Console.WriteLine("   Scoring:             typed outcome vector — no single percentage");
         if (captureEvidenceContent)
@@ -201,20 +218,25 @@ public static class BenchTypedMemEvalCommand
             if (noAef) return false;
             var verticalName = descriptor.Vertical.ToString().ToLowerInvariant();
             var judgeModel = chatClientOverride is null ? deployment : null;
+            var observed = result?.QuestionResults ?? completed;
             var (tree, caseExt) = result?.TypedOutcomes is null
-                ? BenchAef.TypedTree(result?.QuestionResults ?? completed, null, verticalName, judgeModel)
+                ? BenchAef.TypedTree(observed, null, verticalName, judgeModel)
                 : BenchAef.TypedTree(result, verticalName, judgeModel);
             return BenchAef.WriteResult(aef, agentEvalDir, "typedmemeval", verticalName, subject!, subjectVersion,
                 chatClientOverride is null ? AgentEval.Results.Writing.AefTargetMode.Live : AgentEval.Results.Writing.AefTargetMode.Mocked,
-                tree, startedAt, DateTimeOffset.UtcNow, caseExt: caseExt, abortReason: reason,
+                tree, startedAt, DateTimeOffset.UtcNow, caseExt: MemoryJudgeEvidence.AddCases(observed, caseExt), abortReason: reason,
                 emptyResults: result is null && completed.Count == 0, storeV1: StoreLink(), endpoint: agentEndpoint, definition: suiteDefinition,
-                summaryExt: AgentEval.Cli.Infrastructure.TypedMemoryDiagnostics.Create(result?.QuestionResults ?? completed,
-                    verticalName, complete: reason is null && result?.TypedOutcomes is not null), nativeReportJson: nativeReportJson);
+                summaryExt: MemoryJudgeEvidence.AddSummary(TypedMemoryDiagnostics.Create(observed,
+                    verticalName, complete: reason is null && result?.TypedOutcomes is not null), result?.JudgeIntegrity,
+                    result?.Provenance?.RoleModels),
+                nativeReportJson: nativeReportJson);
         }
         try
         {
             result = await new TypedMemEvalRunner(chatClient)
-                .RunWithProgressAsync(agent, descriptor.Vertical, BuildRunOptions(captureEvidenceContent), question =>
+                .RunWithProgressAsync(agent, descriptor.Vertical,
+                    BuildRunOptions(captureEvidenceContent, judgeMaxOutputTokens, maxInconclusive, questionIds,
+                        captureRoleModels, captureJudgeVerdict), question =>
                 {
                     completed.Add(question);
                     onQuestionCompleted?.Invoke(question);
@@ -222,6 +244,11 @@ public static class BenchTypedMemEvalCommand
                     "typedmemeval", descriptor.Vertical.ToString().ToLowerInvariant(), plan, chatClientOverride is null ? deployment : null,
                     chatClientOverride is null ? AgentEval.Cli.Infrastructure.ProviderChatClientFactory.Settings.ProviderTag : "override"), ct: ct);
             ct.ThrowIfCancellationRequested();
+        }
+        catch (BenchmarkQuestionSelectionException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return ExitCodes.UsageError;
         }
         catch (ArgumentException ex) when (ex.ParamName == "agent")
         {
@@ -345,6 +372,7 @@ public static class BenchTypedMemEvalCommand
             await File.WriteAllBytesAsync(
                 Path.Combine(runDir, "report-native.json"),
                 nativeReportJson);
+            MemoryJudgeEvidence.Print(result.JudgeIntegrity, "normal");
             PrintTypedReport(descriptor, result, typed, runId, runDir);
             ct.ThrowIfCancellationRequested();
         }
@@ -359,7 +387,8 @@ public static class BenchTypedMemEvalCommand
         // GateIndeterminate (11) is the documented bench code for "no verdict"; 6 belongs to
         // `gatekeeper inspect`, and reusing it would make a script keyed on exit codes read a
         // TypedMemEval run that measured nothing as a gatekeeper result.
-        return measured > 0 ? ExitCodes.Success : ExitCodes.GateIndeterminate;
+        return measured > 0 && result.JudgeIntegrity?.LimitExceeded is not true
+            ? ExitCodes.Success : ExitCodes.GateIndeterminate;
     }
 
     private static void PrintTypedReport(

@@ -92,6 +92,7 @@ interface AgentEval.Comparison.IModelComparer
 interface AgentEval.Comparison.IModelIdentifiable
     String ModelDisplayName { get; }
     String ModelId { get; }
+    String ProviderName { get; }
 interface AgentEval.Comparison.IStatisticsCalculator
     AgentEval.Comparison.ConfidenceInterval CalculateConfidenceInterval(IReadOnlyList<Double> values, Double confidenceLevel = 0.95)
     AgentEval.Comparison.DistributionStatistics CreateDistribution(IReadOnlyList<Decimal> values)

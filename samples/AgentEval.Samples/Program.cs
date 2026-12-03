@@ -110,6 +110,7 @@ public static class Program
             new("Run Single Benchmark",     "Pick Quick/Standard/Full, run it, save baseline, view report",       RunSingleBenchmark.RunAsync),
             new("LongMemEval Baseline Repro","GPT-4o baseline reproduction — TextBlob mode, paper-matching config", LongMemEvalBaselineRepro.RunAsync),
             new("TypedMemEval Baseline",    "What a plain model scores — beside its chance floor and headroom",   TypedMemEvalBaselineDemo.RunAsync),
+            new("Identity Benchmark",      "Measure correct attribution and forbidden reader context, then verify AEF", IdentityBenchmarkDemo.RunAsync),
         ]),
 
         new('H', "Benchmarks (v0.10.1)", "★ JSON + HTML (+ PDF) outputs for every registered family",
@@ -289,7 +290,7 @@ public static class Program
             Environment.SetEnvironmentVariable(AIConfig.MockVariable, "1");
             // Every other sample ignores the flag: with a provider configured it runs (and spends) for real.
             Console.ForegroundColor = ConsoleColor.Magenta;
-            Console.WriteLine("🎭 --mock applies to Getting Started A1–A5 and Observability Auto-Audit only. Every other sample");
+            Console.WriteLine("🎭 --mock applies to Getting Started A1–A5, Identity G12, and Observability Auto-Audit. Every other sample");
             Console.WriteLine("   runs as usual: on your configured model if there is one, which calls (and bills) that model.\n");
             Console.ResetColor();
         }

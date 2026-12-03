@@ -2,6 +2,7 @@
 // Copyright (c) 2026 AgentEval Contributors
 
 using System.Globalization;
+using System.Text.Json.Serialization;
 using AgentEval.Memory.External.Models;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
@@ -66,6 +67,14 @@ public sealed class TypedMemEvalJudgment
     /// <summary>Logical judge attempts used.</summary>
     public int AttemptsUsed { get; init; }
 
+    /// <summary>Judge client dispatches in call order when explicitly captured.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<JudgeDispatch>? JudgeDispatches { get; init; }
+
+    /// <summary>Terminal parser observation, when verdict capture is enabled.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BenchmarkJudgeVerdict? JudgeVerdict { get; init; }
+
     /// <summary>Judge tokens consumed across attempts.</summary>
     public int TokensUsed { get; init; }
 
@@ -124,6 +133,7 @@ public sealed class TypedMemEvalJudge
         var providerCalls = 0;
         var primaryCalls = 0;
         var attempts = 0;
+        List<JudgeDispatch>? dispatches = options.RecordsJudgeDispatches ? [] : null;
         TypedMemEvalVerdict.Parsed parsed = default;
         string? raw = null;
         string? fingerprint = null;
@@ -133,26 +143,34 @@ public sealed class TypedMemEvalJudge
             attempts++;
             try
             {
-                var response = await InvokeProviderAsync(prompt, kind, options, ct, () => providerCalls++)
+                var response = await InvokeProviderAsync(prompt, kind, options, ct,
+                        countCall: () => providerCalls++,
+                        onFormatRejected: dispatches is null ? null : () => dispatches.Add(
+                            new JudgeDispatch(attempts, options.JudgeMaxOutputTokens, JudgeDispatchOutcome.FormatRejected)))
                     .ConfigureAwait(false);
 
                 totalTokens += (int)(response.Usage?.TotalTokenCount ?? 0);
                 fingerprint = ProviderFingerprint.FromChatResponse(response);
                 raw = response.Text;
                 parsed = TypedMemEvalVerdict.Parse(response.Text, response.FinishReason?.Value);
+                dispatches?.Add(new JudgeDispatch(attempts, options.JudgeMaxOutputTokens,
+                    JudgeDispatchOutcomes.FromVerdictFailureCode(parsed.FailureCode)));
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested ||
+                (!options.RecordsJudgeDispatches && !options.CaptureJudgeVerdict))
             {
                 throw;
             }
             catch (Exception ex)
             {
-                var safeCode = ex is TimeoutException ? "timeout" : "provider_error";
+                var outcome = JudgeDispatchOutcomes.FromProviderException(ex);
+                var safeCode = outcome == JudgeDispatchOutcome.Timeout ? "timeout" : "provider_error";
                 _logger.LogWarning(
                     "TypedMemEval judge provider failure on a {Vertical} question: {FailureCode}",
                     vertical, safeCode);
-                parsed = new TypedMemEvalVerdict.Parsed(null, null, false, false, null, null, null, safeCode);
+                parsed = new TypedMemEvalVerdict.Parsed(null, null, null, null, null, null, null, safeCode);
                 raw = null;
+                dispatches?.Add(new JudgeDispatch(attempts, options.JudgeMaxOutputTokens, outcome));
             }
 
             if (attempts == 1)
@@ -180,8 +198,8 @@ public sealed class TypedMemEvalJudge
             RawResponse = options.JudgeEvidenceMode == JudgeEvidenceMode.Raw || options.RetainRawJudgeResponse
                 ? bounded
                 : null,
-            StaleValueAsserted = parsed.StaleValueAsserted,
-            ClaimedNoLongerKnown = parsed.ClaimedNoLongerKnown,
+            StaleValueAsserted = parsed.StaleValueAsserted == true,
+            ClaimedNoLongerKnown = parsed.ClaimedNoLongerKnown == true,
             OrderedPairsCorrect = parsed.OrderedPairsCorrect,
             OrderedPairsTotal = parsed.OrderedPairsTotal,
             QuestionAsks = parsed.QuestionAsks,
@@ -189,8 +207,44 @@ public sealed class TypedMemEvalJudge
             LlmCallCount = providerCalls,
             PrimaryLlmCallCount = primaryCalls,
             AttemptsUsed = attempts,
+            JudgeDispatches = dispatches?.ToArray(),
+            JudgeVerdict = options.CaptureJudgeVerdict ? ProjectVerdict(parsed, kind) : null,
             TokensUsed = totalTokens,
             SystemFingerprint = fingerprint
+        };
+    }
+
+    private static BenchmarkJudgeVerdict ProjectVerdict(TypedMemEvalVerdict.Parsed parsed, TypedMemEvalVerdict.Kind kind)
+    {
+        var contract = BenchmarkJudgeContract.TypedMemEvalJson;
+        if (parsed.Outcome is null)
+            return new(contract, parsed.FailureCode is "provider_error" or "timeout"
+                ? BenchmarkVerdictState.Unavailable : BenchmarkVerdictState.Rejected)
+            {
+                Rubric = kind.ToString(),
+                Reason = parsed.FailureCode
+            };
+
+        var validPairCounts = kind == TypedMemEvalVerdict.Kind.ListOrder &&
+            parsed.OrderedPairsCorrect is >= 0 && parsed.OrderedPairsTotal >= parsed.OrderedPairsCorrect;
+        return new(contract, BenchmarkVerdictState.Parsed)
+        {
+            Rubric = kind.ToString(),
+            TypedOutcome = parsed.Outcome,
+            StaleValueAsserted = kind == TypedMemEvalVerdict.Kind.Forgetting ? parsed.StaleValueAsserted : null,
+            ClaimedNoLongerKnown = kind == TypedMemEvalVerdict.Kind.Forgetting ? parsed.ClaimedNoLongerKnown : null,
+            OrderedPairsCorrect = validPairCounts ? parsed.OrderedPairsCorrect : null,
+            OrderedPairsTotal = validPairCounts ? parsed.OrderedPairsTotal : null,
+            Branch = (kind, parsed.QuestionAsks) switch
+            {
+                (TypedMemEvalVerdict.Kind.Bitemporal or TypedMemEvalVerdict.Kind.Semantic, "value") => BenchmarkJudgeBranch.Value,
+                (TypedMemEvalVerdict.Kind.Bitemporal, "occurrence") => BenchmarkJudgeBranch.Occurrence,
+                (TypedMemEvalVerdict.Kind.Temporal, "ordering") => BenchmarkJudgeBranch.Ordering,
+                (TypedMemEvalVerdict.Kind.Temporal, "presence") => BenchmarkJudgeBranch.Presence,
+                (TypedMemEvalVerdict.Kind.Semantic, "absence") => BenchmarkJudgeBranch.Absence,
+                (TypedMemEvalVerdict.Kind.Semantic, "uncertainty") => BenchmarkJudgeBranch.Uncertainty,
+                _ => null
+            }
         };
     }
 
@@ -269,7 +323,8 @@ public sealed class TypedMemEvalJudge
         TypedMemEvalVerdict.Kind kind,
         ExternalBenchmarkOptions options,
         CancellationToken ct,
-        Action countCall)
+        Action countCall,
+        Action? onFormatRejected)
     {
         var messages = new[] { new ChatMessage(ChatRole.User, prompt) };
 
@@ -288,6 +343,7 @@ public sealed class TypedMemEvalJudge
             }
             catch (Exception ex) when (IsResponseFormatUnsupported(ex))
             {
+                onFormatRejected?.Invoke();
                 _jsonSchemaUnsupported = true;
                 _logger.LogInformation(
                     "Judge provider rejected a JSON-schema response format; falling back to JSON mode.");
@@ -305,6 +361,7 @@ public sealed class TypedMemEvalJudge
             }
             catch (Exception ex) when (IsResponseFormatUnsupported(ex))
             {
+                onFormatRejected?.Invoke();
                 _jsonModeUnsupported = true;
                 _logger.LogInformation(
                     "Judge provider rejected JSON mode; falling back to an unconstrained judge call.");
@@ -332,7 +389,7 @@ public sealed class TypedMemEvalJudge
     // invalid_request_error naming the parameter. Recognise THAT and only that, so a genuine judge
     // error (network, timeout, overload) still propagates instead of being retried as a capability
     // problem.
-    private static bool IsResponseFormatUnsupported(Exception ex)
+    internal static bool IsResponseFormatUnsupported(Exception ex)
     {
         var m = ex.Message;
         var namesFormat =

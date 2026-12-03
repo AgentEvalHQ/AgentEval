@@ -37,40 +37,59 @@ internal static class LongMemEvalEvidenceCapture
         if (options.EvidenceCaptureMode == EvidenceCaptureMode.None)
             return new EvidenceCaptureResult(null, null);
 
-        var properties = response.AdditionalProperties;
-        if (properties is null)
-            return NotObserved();
+        var validation = ReadEnvelope(response, options.EvidenceCaptureMode);
+        if (validation.Envelope is null)
+            return validation.SafeFailureCode is { } failure ? Invalid(failure) : NotObserved();
 
         try
         {
-            if (!properties.TryGetValue(ReservedPropertyKey, out var raw) || raw is null)
-                return NotObserved();
-
-            var supplied = DeserializeSupportedValue(raw);
-            if (supplied is null)
-                return Invalid("invalid_evidence_schema");
-
-            var validation = ValidateAndCopy(supplied, options.EvidenceCaptureMode);
-            if (validation.Envelope is null)
-                return Invalid(validation.SafeFailureCode!);
-
             return new EvidenceCaptureResult(
                 validation.Envelope,
                 DeriveDiagnostics(validation.Envelope, entry, options.EvidenceTopK));
         }
-        catch (JsonException)
-        {
-            return Invalid("invalid_evidence_schema");
-        }
-        catch (NotSupportedException)
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
             return Invalid("invalid_evidence_schema");
         }
         catch (Exception)
         {
+            return Invalid("invalid_evidence");
+        }
+    }
+
+    internal static EvidenceValidationResult ReadEnvelope(AgentResponse response, EvidenceCaptureMode mode)
+    {
+        if (mode == EvidenceCaptureMode.None)
+            return new EvidenceValidationResult(null, null);
+
+        var properties = response.AdditionalProperties;
+        if (properties is null)
+            return new EvidenceValidationResult(null, null);
+
+        try
+        {
+            if (!properties.TryGetValue(ReservedPropertyKey, out var raw) || raw is null)
+                return new EvidenceValidationResult(null, null);
+
+            var supplied = DeserializeSupportedValue(raw);
+            if (supplied is null)
+                return new EvidenceValidationResult(null, "invalid_evidence_schema");
+
+            return ValidateAndCopy(supplied, mode);
+        }
+        catch (JsonException)
+        {
+            return new EvidenceValidationResult(null, "invalid_evidence_schema");
+        }
+        catch (NotSupportedException)
+        {
+            return new EvidenceValidationResult(null, "invalid_evidence_schema");
+        }
+        catch (Exception)
+        {
             // Evidence is advisory and may be supplied by untrusted adapters. Its failure
             // cannot change answer quality or persist arbitrary exception details.
-            return Invalid("invalid_evidence");
+            return new EvidenceValidationResult(null, "invalid_evidence");
         }
     }
 
@@ -408,7 +427,7 @@ internal static class LongMemEvalEvidenceCapture
                 throw new JsonException("Evidence JSON exceeds the configured bound.");
         }
     }
-    private sealed record EvidenceValidationResult(
+    internal sealed record EvidenceValidationResult(
         QuestionEvidenceEnvelope? Envelope,
         string? SafeFailureCode)
     {

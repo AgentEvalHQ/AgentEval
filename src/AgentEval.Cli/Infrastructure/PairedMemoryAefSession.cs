@@ -115,7 +115,9 @@ internal sealed class PairedMemoryAefSession(string runsRoot, string preset, Aef
                 Usage = null, StoreV1 = null,
                 Gate = state.Arm == LongMemEvalArm.Normal && abortReason is null
                     ? BenchAef.Gate(verdict, BenchLongMemEvalCommand.VerdictExit(verdict)) : null,
-                SummaryExt = new JsonObject { ["agenteval.memoryPair"] = pair },
+                SummaryExt = MemoryJudgeEvidence.AddSummary(new JsonObject { ["agenteval.memoryPair"] = pair },
+                    result.JudgeIntegrity, result.Provenance?.RoleModels),
+                CaseExt = MemoryJudgeEvidence.AddCases(result.QuestionResults, options.CaseExt),
             };
             var (directory, hash) = abortReason is not null && state.Questions.Count == 0
                 ? AefCompositeRunWriter.WriteAbortedEmpty(runsRoot, tree, writerOptions, state.StartedAt, DateTimeOffset.UtcNow)

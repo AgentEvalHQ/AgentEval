@@ -62,7 +62,8 @@ public class LongMemEvalJudge : IExternalBenchmarkJudge
         CancellationToken ct)
     {
         var prompt = BuildPrompt(SelectPrompt(question, agentResponse), options);
-        var attempt = await RunJudgeLoopAsync(prompt, question, options, ct).ConfigureAwait(false);
+        List<JudgeDispatch>? dispatches = options.RecordsJudgeDispatches ? [] : null;
+        var attempt = await RunJudgeLoopAsync(prompt, question, options, ct, dispatches).ConfigureAwait(false);
 
         return CreateResult(
             attempt.Status,
@@ -74,7 +75,8 @@ public class LongMemEvalJudge : IExternalBenchmarkJudge
             attempt.Reasoning,
             primaryCalls: attempt.PrimaryCalls,
             attemptsUsed: attempt.AttemptsUsed,
-            systemFingerprint: attempt.SystemFingerprint);
+            systemFingerprint: attempt.SystemFingerprint,
+            judgeDispatches: dispatches?.ToArray());
     }
 
     private async Task<ExternalJudgmentResult> JudgePerPredicateAsync(
@@ -93,6 +95,7 @@ public class LongMemEvalJudge : IExternalBenchmarkJudge
 
         var predicates = LongMemEvalPredicateExtractor.Extract(question.GoldAnswer);
         var predicateResults = new List<JudgePredicateResult>(predicates.Count);
+        List<JudgeDispatch>? dispatches = options.RecordsJudgeDispatches ? [] : null;
         var totalTokens = 0;
         var totalCalls = 0;
         var totalPrimaryCalls = 0;
@@ -105,7 +108,7 @@ public class LongMemEvalJudge : IExternalBenchmarkJudge
                 LongMemEvalJudgePrompts.Predicate(question.Question, predicates[index], agentResponse),
                 options);
 
-            var attempt = await RunJudgeLoopAsync(prompt, question, options, ct).ConfigureAwait(false);
+            var attempt = await RunJudgeLoopAsync(prompt, question, options, ct, dispatches, index).ConfigureAwait(false);
 
             totalTokens += attempt.Tokens;
             totalCalls += attempt.ProviderCalls;
@@ -139,7 +142,8 @@ public class LongMemEvalJudge : IExternalBenchmarkJudge
             options.PredicateCombinationRule,
             primaryCalls: totalPrimaryCalls,
             attemptsUsed: totalAttempts,
-            systemFingerprint: lastFingerprint);
+            systemFingerprint: lastFingerprint,
+            judgeDispatches: dispatches?.ToArray());
     }
 
     /// <summary>
@@ -214,7 +218,9 @@ public class LongMemEvalJudge : IExternalBenchmarkJudge
         string judgePrompt,
         ExternalBenchmarkQuestion question,
         ExternalBenchmarkOptions options,
-        CancellationToken ct)
+        CancellationToken ct,
+        List<JudgeDispatch>? dispatches,
+        int? predicateIndex = null)
     {
         var totalTokens = 0;
         var providerCalls = 0;
@@ -238,7 +244,10 @@ public class LongMemEvalJudge : IExternalBenchmarkJudge
 
             try
             {
-                var response = await InvokeProviderAsync(judgePrompt, options, maxOutputTokens, ct, callCount: () => providerCalls++)
+                var response = await InvokeProviderAsync(judgePrompt, options, maxOutputTokens, ct,
+                        callCount: () => providerCalls++,
+                        onFormatRejected: dispatches is null ? null : () => dispatches.Add(
+                            new JudgeDispatch(attempts, maxOutputTokens, JudgeDispatchOutcome.FormatRejected, predicateIndex)))
                     .ConfigureAwait(false);
 
                 totalTokens += (int)(response.Usage?.TotalTokenCount ?? 0);
@@ -260,14 +269,19 @@ public class LongMemEvalJudge : IExternalBenchmarkJudge
                     status = ParseResponse(response.Text, finishReason);
                     failureCode = FreeTextFailureCode(status, finishReason);
                 }
+
+                dispatches?.Add(new JudgeDispatch(attempts, maxOutputTokens,
+                    JudgeDispatchOutcomes.FromVerdictFailureCode(failureCode), predicateIndex));
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested ||
+                (!options.RecordsJudgeDispatches && !options.CaptureJudgeVerdict))
             {
                 throw;
             }
             catch (Exception ex)
             {
-                var safeCode = ex is TimeoutException ? "timeout" : "provider_error";
+                var outcome = JudgeDispatchOutcomes.FromProviderException(ex);
+                var safeCode = outcome == JudgeDispatchOutcome.Timeout ? "timeout" : "provider_error";
                 _logger.LogWarning(
                     "LongMemEval judge provider failure for question {QuestionId}: {FailureCode}",
                     question.QuestionId,
@@ -276,6 +290,7 @@ public class LongMemEvalJudge : IExternalBenchmarkJudge
                 raw = null;
                 reasoning = null;
                 failureCode = safeCode;
+                dispatches?.Add(new JudgeDispatch(attempts, maxOutputTokens, outcome, predicateIndex));
             }
 
             // Recorded after the attempt so a first attempt that threw still counts the call it paid
@@ -318,7 +333,8 @@ public class LongMemEvalJudge : IExternalBenchmarkJudge
         ExternalBenchmarkOptions options,
         int maxOutputTokens,
         CancellationToken ct,
-        Action callCount)
+        Action callCount,
+        Action? onFormatRejected)
     {
         var messages = new[] { new ChatMessage(ChatRole.User, judgePrompt) };
 
@@ -345,6 +361,7 @@ public class LongMemEvalJudge : IExternalBenchmarkJudge
             }
             catch (Exception ex) when (IsResponseFormatUnsupported(ex))
             {
+                onFormatRejected?.Invoke();
                 _jsonSchemaUnsupported = true;
                 _logger.LogInformation(
                     "Judge provider rejected a JSON-schema response format; falling back to JSON mode.");
@@ -362,6 +379,7 @@ public class LongMemEvalJudge : IExternalBenchmarkJudge
             }
             catch (Exception ex) when (IsResponseFormatUnsupported(ex))
             {
+                onFormatRejected?.Invoke();
                 _jsonModeUnsupported = true;
                 _logger.LogInformation(
                     "Judge provider rejected JSON mode; falling back to an unconstrained judge call.");
@@ -477,7 +495,8 @@ public class LongMemEvalJudge : IExternalBenchmarkJudge
         PredicateCombinationRule? combinationRule = null,
         int primaryCalls = 0,
         int attemptsUsed = 0,
-        string? systemFingerprint = null)
+        string? systemFingerprint = null,
+        IReadOnlyList<JudgeDispatch>? judgeDispatches = null)
     {
         var evidenceMode = options.JudgeEvidenceMode;
         var normalized = raw?.Trim();
@@ -510,6 +529,18 @@ public class LongMemEvalJudge : IExternalBenchmarkJudge
             // Derived rather than accumulated separately, so the two halves always sum to the total.
             RetryLlmCallCount = providerCalls - primaryCalls,
             AttemptsUsed = attemptsUsed,
+            JudgeDispatches = judgeDispatches,
+            JudgeVerdict = options.CaptureJudgeVerdict ? new BenchmarkJudgeVerdict(
+                options.JudgeVerdictProtocol == JudgeVerdictProtocol.StructuredJson
+                    ? BenchmarkJudgeContract.LongMemEvalJson : BenchmarkJudgeContract.LongMemEvalText,
+                predicateResults is null ? VerdictState(status) : BenchmarkVerdictState.Aggregated)
+            {
+                Correct = BinaryOutcome(status),
+                Reason = safeFailureCode,
+                CombinationRule = combinationRule,
+                Predicates = predicateResults is null ? null : Array.AsReadOnly(predicateResults.Select(p =>
+                    new BenchmarkPredicateVerdict(p.Index, VerdictState(p.Status), BinaryOutcome(p.Status), p.SafeFailureCode)).ToArray())
+            } : null,
             SystemFingerprint = systemFingerprint,
             SafeFailureCode = safeFailureCode,
             RawResponse = evidenceMode == JudgeEvidenceMode.Raw || options.RetainRawJudgeResponse
@@ -520,6 +551,16 @@ public class LongMemEvalJudge : IExternalBenchmarkJudge
             PredicateCombinationRule = combinationRule
         };
     }
+
+    private static BenchmarkVerdictState VerdictState(JudgeOutcomeStatus status) => status switch
+    {
+        JudgeOutcomeStatus.Yes or JudgeOutcomeStatus.No => BenchmarkVerdictState.Parsed,
+        JudgeOutcomeStatus.ProviderError => BenchmarkVerdictState.Unavailable,
+        _ => BenchmarkVerdictState.Rejected
+    };
+
+    private static bool? BinaryOutcome(JudgeOutcomeStatus status) =>
+        status == JudgeOutcomeStatus.Yes ? true : status == JudgeOutcomeStatus.No ? false : null;
 
     /// <summary>
     /// Selects the appropriate judge prompt template based on question type.

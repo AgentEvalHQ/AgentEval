@@ -144,6 +144,10 @@ public static class TypedMemEvalRunSet
         var typed = new List<TypedMemEvalReport>(results.Count);
         foreach (var result in results)
         {
+            if (result.JudgeIntegrity?.LimitExceeded is true)
+                throw new TypedMemEvalRunSetMismatchException("judge integrity",
+                    "Expected: every run within its judge-inconclusive limit. Actual: a run exceeded its limit. Suggestions: use clean runs. Because: the run set must exclude invalid headline measurements.");
+
             typed.Add(result.TypedOutcomes ?? throw new ArgumentException(
                 $"Run '{result.BenchmarkName}' carries no TypedOutcomes, so it is not a TypedMemEval " +
                 $"result and cannot be banded with ones that are.",

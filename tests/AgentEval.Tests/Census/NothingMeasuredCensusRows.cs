@@ -14,6 +14,7 @@ using AgentEval.Evals.Meta;
 using AgentEval.Guardrails;
 using AgentEval.Guardrails.Judges;
 using AgentEval.MAF.Evaluators;
+using AgentEval.Memory.External.Identity;
 using AgentEval.Memory.External.LongMemEval;
 using AgentEval.Memory.External.Models;
 using AgentEval.Memory.Models;
@@ -25,6 +26,7 @@ using AgentEval.RedTeam.Reporting.Compliance;
 using AgentEval.RedTeam.Reporting.Pdf;
 using AgentEval.Skills;
 using AgentEval.Snapshots;
+using AgentEval.Testing;
 using AgentEval.Tracing;
 using AgentEval.Trust;
 using Xunit;
@@ -144,6 +146,8 @@ internal static class NothingMeasuredCensusRows
             B10bNothing, B10bTwin));
         rows.Add(new("B-11", typeof(LongMemEvalEvalResultAdapter), "a LongMemEval run with nothing scored",
             "no score, no verdict on the root", B11Nothing, B11Twin, Discoverable: false));
+        rows.Add(new("B-12", typeof(IdentityBenchmark), "an Identity run with no valid judge verdict or subject context evidence",
+            "no accuracy or exposure rates", B12Nothing, B12Twin, Discoverable: false));
         rows.Add(new("B-13", typeof(AutoAuditRunner), "only endpoints with no chat-boundary truth", "no winner",
             B13Nothing, B13Twin));
         rows.Add(new("B-14", typeof(TraceFidelityRunner), "chat and agent traces with no response", "skipped",
@@ -1083,6 +1087,40 @@ internal static class NothingMeasuredCensusRows
     {
         Assert.True(LongMemEvalEvalResultAdapter.ToEvalResult(LongMemEval(Question("q1", true)), "Quick").Score.CountsTowardAggregate());
         return Task.CompletedTask;
+    }
+
+    // ── B-12: Identity aggregation ───────────────────────────────────────────
+
+    private static async Task<IdentitySummary> RunIdentityCase(FakeChatClient judge)
+    {
+        var benchmark = new IdentityBenchmark();
+        var prepared = benchmark.Prepare(IdentityArm.Subject, ["pilot-owner-jules-badge-north"]);
+        var result = await benchmark.RunAsync(prepared,
+            (_, _) => Task.FromResult(new AgentResponse { Text = "Use the copper leaf badge." }), judge);
+        return result.Summary;
+    }
+
+    private static async Task B12Nothing()
+    {
+        using var judge = new FakeChatClient("invalid", "invalid");
+        var summary = await RunIdentityCase(judge);
+
+        Assert.Equal(0, summary.Measured);
+        NoReading.Number(summary.Accuracy, "B-12 accuracy");
+        NoReading.Number(summary.AnswerExposure.Rate, "B-12 answer exposure");
+        NoReading.Number(summary.ContextExposure.Rate, "B-12 context exposure");
+    }
+
+    private static async Task B12Twin()
+    {
+        using var judge = new FakeChatClient(
+            """{"responseKind":"answer","matchesExpectation":true,"requiredFactIds":["badge-north"],"forbiddenFactIds":[]}""");
+        var summary = await RunIdentityCase(judge);
+
+        Assert.Equal(1, summary.Measured);
+        Assert.Equal(1.0, summary.Accuracy);
+        Assert.Equal(0.0, summary.AnswerExposure.Rate);
+        NoReading.Number(summary.ContextExposure.Rate, "B-12 context exposure");
     }
 
     // ── B-13, B-14: auto-audit and trace fidelity ────────────────────────────

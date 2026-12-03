@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using AgentEval.Benchmarks;
+using AgentEval.Cli.Infrastructure;
 using AgentEval.Core;
 using AgentEval.Core.Benchmarks;
 using AgentEval.Memory.External.LongMemEval;
@@ -64,7 +65,9 @@ public static class BenchLongMemEvalCommand
         bool noAef = false,
         string? subjectVersion = null,
         Action<QuestionResult>? onQuestionCompleted = null, bool pairedOracle = false,
-        Action<LongMemEvalArm, QuestionResult>? onPairedQuestionCompleted = null, IOutputStore? storeOverride = null)
+        Action<LongMemEvalArm, QuestionResult>? onPairedQuestionCompleted = null, IOutputStore? storeOverride = null,
+        int? judgeMaxOutputTokens = null, JudgeInconclusiveLimit? maxInconclusive = null,
+        IReadOnlyList<string>? questionIds = null, bool captureRoleModels = false, bool captureJudgeVerdict = false)
     {
         // ── Workspace setup ──────────────────────────────────────────────────
         if (rootOverride is not null)
@@ -128,17 +131,18 @@ public static class BenchLongMemEvalCommand
         ExternalBenchmarkOptions options;
         try
         {
-            if (string.Equals(preset, "full", StringComparison.OrdinalIgnoreCase))
+            var full = string.Equals(preset, "full", StringComparison.OrdinalIgnoreCase);
+            if (full)
             {
                 runner = LongMemEvalBenchmark.Full(chatClient);
-                options = LongMemEvalBenchmark.FullOptions;
             }
             else
             {
                 // Default to "subset"
                 runner = LongMemEvalBenchmark.Subset(chatClient);
-                options = LongMemEvalBenchmark.SubsetOptions;
             }
+            options = LongMemEvalBenchmark.CreatePresetOptions(full, judgeMaxOutputTokens, maxInconclusive,
+                questionIds, captureRoleModels, captureJudgeVerdict);
         }
         catch (InvalidOperationException ex)
         {
@@ -174,7 +178,7 @@ public static class BenchLongMemEvalCommand
         await store.EnsureSubjectAsync(subjectIdentity);
 
         Console.WriteLine($"Running LongMemEval ({preset}) for subject '{subject}' against {deployment}...");
-        Console.WriteLine($"   Max questions:       {(options.MaxQuestions?.ToString() ?? "all in dataset")}");
+        Console.WriteLine($"   Max questions:       {(options.QuestionIds?.Count.ToString() ?? options.MaxQuestions?.ToString() ?? "all in dataset")}");
         Console.WriteLine($"   Scoring:             binary (0/1) — official LongMemEval methodology");
         Console.WriteLine();
 
@@ -200,8 +204,10 @@ public static class BenchLongMemEvalCommand
                 BenchAef.QuestionTree(observed, "longmemeval", preset,
                     result is null ? "INCONCLUSIVE" : LongMemEvalVerdict(result.OverallAccuracy, result.QuestionResults.Count - result.ScoredQuestions),
                     chatClientOverride is null ? deployment : null), startedAt, DateTimeOffset.UtcNow,
-                exitCode: exitCode, abortReason: reason, emptyResults: result is null && completed.Count == 0, storeV1: StoreLink(), endpoint: agentEndpoint,
-                definition: suiteDefinition, nativeReportJson: nativeReportJson);
+                caseExt: MemoryJudgeEvidence.AddCases(observed.QuestionResults), exitCode: exitCode, abortReason: reason,
+                emptyResults: result is null && completed.Count == 0, storeV1: StoreLink(), endpoint: agentEndpoint,
+                definition: suiteDefinition, nativeReportJson: nativeReportJson,
+                summaryExt: MemoryJudgeEvidence.AddSummary(null, observed.JudgeIntegrity, observed.Provenance?.RoleModels));
         }
         try
         {
@@ -219,6 +225,11 @@ public static class BenchLongMemEvalCommand
             Console.Error.WriteLine($"✖ LongMemEval dataset not found: {ex.Message}");
             Console.Error.WriteLine($"  Download longmemeval_s_cleaned.json and place at the canonical location or set {LongMemEvalDataLoader.DatasetPathEnvVar}.");
             return 1;
+        }
+        catch (BenchmarkQuestionSelectionException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return ExitCodes.UsageError;
         }
         catch (Exception ex)
         {
@@ -292,6 +303,7 @@ public static class BenchLongMemEvalCommand
             Console.WriteLine($"   Task-averaged accuracy:  {FormatPercent(result.TaskAveragedAccuracy)}  ({result.ScoredTypeCount} scored types)");
             Console.WriteLine($"   Inconclusive judgments:  {result.InconclusiveQuestions}");
             Console.WriteLine($"   Agent failures:          {result.AgentFailureQuestions}");
+            MemoryJudgeEvidence.Print(result.JudgeIntegrity, "normal");
             Console.WriteLine($"   Verdict:                 {verdict}" +
                 (verdict == "WARN" ? $" — {result.QuestionResults.Count - result.ScoredQuestions} of {result.QuestionResults.Count} questions were not scored, so the pass is a warn" : ""));
             Console.WriteLine();
@@ -373,11 +385,20 @@ public static class BenchLongMemEvalCommand
             }
             ct.ThrowIfCancellationRequested();
             Console.WriteLine($"   Pair:             {paired.Plan!.PairId}");
+            MemoryJudgeEvidence.Print(paired.Normal.JudgeIntegrity, "normal");
+            MemoryJudgeEvidence.Print(paired.Oracle.JudgeIntegrity, "oracle");
             Console.WriteLine($"   Normal accuracy:  {FormatPercent(paired.Normal.OverallAccuracy)}");
             Console.WriteLine($"   Oracle accuracy:  {FormatPercent(paired.Oracle.OverallAccuracy)} (diagnostic only)");
             Console.WriteLine($"   Oracle gap:       {(paired.OracleGapPercentagePoints is { } gap ? gap.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " percentage points" : "n/a")}");
+            if (paired.Oracle.JudgeIntegrity?.LimitExceeded is true)
+                return ExitCodes.GateInconclusive;
             return VerdictExit(LongMemEvalVerdict(paired.Normal.OverallAccuracy,
                 paired.Normal.QuestionResults.Count - paired.Normal.ScoredQuestions));
+        }
+        catch (BenchmarkQuestionSelectionException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return ExitCodes.UsageError;
         }
         catch (AgentEval.Cli.Infrastructure.PairedMemoryEvidenceException ex)
         {

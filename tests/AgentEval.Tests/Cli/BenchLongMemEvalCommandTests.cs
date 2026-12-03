@@ -2,8 +2,10 @@
 // Copyright (c) 2026 AgentEval Contributors
 
 using System.Text.Json;
+using System.CommandLine;
 using AgentEval.Cli;
 using AgentEval.Cli.Commands;
+using AgentEval.Cli.Infrastructure;
 using AgentEval.Memory.External.LongMemEval;
 using AgentEval.Memory.External.Models;
 using Microsoft.Extensions.AI;
@@ -14,6 +16,154 @@ namespace AgentEval.Tests.Cli;
 [Collection("EnvVarTests")]
 public sealed class BenchLongMemEvalCommandTests
 {
+    [Theory]
+    [InlineData("longmemeval")]
+    [InlineData("typedmemeval")]
+    public void CommandTree_RecognizesOptInJudgeBudgetAndInconclusiveLimit(string family)
+    {
+        var command = CliCommandTree.Build().Root;
+        var parsed = command.Parse(["bench", family, "--subject", "memory",
+            "--judge-max-output-tokens", "600", "--max-inconclusive", "5%", "--capture-role-models"]);
+
+        Assert.Empty(parsed.Errors);
+    }
+
+    [Theory]
+    [InlineData("longmemeval")]
+    [InlineData("typedmemeval")]
+    public void CommandTree_RecognizesExactQuestionSelection(string family)
+    {
+        var command = CliCommandTree.Build().Root;
+        var parsed = command.Parse(["bench", family, "--subject", "memory", "--question-ids", "three", "one"]);
+
+        Assert.Empty(parsed.Errors);
+    }
+
+    [Fact]
+    public async Task RunAsync_ExactQuestionFile_UsesTheFileOrderAndRecordsItsSelection()
+    {
+        using var fixture = WorkspaceFixture.Create(Question("one"), Question("two"), Question("three"));
+        using var environment = new EnvironmentVariableScope(
+            LongMemEvalDataLoader.DatasetPathEnvVar, fixture.DatasetPath);
+        var file = Path.Combine(fixture.Root, "question-ids.txt");
+        await File.WriteAllLinesAsync(file, ["three", "one"]);
+        var command = new RootCommand();
+        var arguments = new MemoryQuestionArguments(command);
+        var selection = await arguments.ReadAsync(command.Parse(["--question-ids-file", file]), CancellationToken.None);
+        Assert.False(selection.Error);
+        var client = new SequenceChatClient("agent three", "yes", "agent one", "yes");
+
+        var invocation = await CaptureConsoleAsync(() => BenchLongMemEvalCommand.RunAsync(
+            "subset", "memory", fixture.Root, client, noAef: true, questionIds: selection.Ids));
+
+        Assert.Equal(ExitCodes.Success, invocation.ExitCode);
+        var report = Assert.Single(Directory.GetFiles(Path.Combine(fixture.Root, ".agenteval"),
+            "report-native.json", SearchOption.AllDirectories));
+        var result = JsonSerializer.Deserialize<ExternalBenchmarkResult>(await File.ReadAllTextAsync(report));
+        Assert.NotNull(result);
+        Assert.Equal(["three", "one"], result.QuestionResults.Select(q => q.QuestionId));
+        var provenance = Assert.IsType<BenchmarkRunProvenance>(result.Provenance);
+        Assert.NotNull(provenance.SelectedQuestionIdFingerprint);
+        Assert.Null(provenance.DatasetPath);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReadAsync_QuestionFileRequiresValidUtf8(bool utf16)
+    {
+        using var fixture = WorkspaceFixture.Create(Question("one"));
+        var file = Path.Combine(fixture.Root, "question-ids.txt");
+        if (utf16)
+            await File.WriteAllTextAsync(file, "one", System.Text.Encoding.Unicode);
+        else
+            await File.WriteAllBytesAsync(file, [0x6f, 0xff, 0x65]);
+        var command = new RootCommand();
+        var arguments = new MemoryQuestionArguments(command);
+
+        var selection = await arguments.ReadAsync(command.Parse(["--question-ids-file", file]), CancellationToken.None);
+
+        Assert.True(selection.Error);
+        Assert.Null(selection.Ids);
+    }
+
+    [Fact]
+    public async Task ReadAsync_Utf8Bom_DoesNotBecomePartOfFirstQuestionId()
+    {
+        using var fixture = WorkspaceFixture.Create(Question("one"));
+        var file = Path.Combine(fixture.Root, "question-ids.txt");
+        await File.WriteAllTextAsync(file, "one", new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        var command = new RootCommand();
+        var arguments = new MemoryQuestionArguments(command);
+
+        var selection = await arguments.ReadAsync(command.Parse(["--question-ids-file", file]), CancellationToken.None);
+
+        Assert.False(selection.Error);
+        Assert.Equal("one", Assert.Single(selection.Ids!));
+    }
+
+    [Fact]
+    public async Task RunAsync_JudgeLimitExceeded_WritesEvidenceAndWithholdsHeadline()
+    {
+        using var fixture = WorkspaceFixture.Create(Question("q-one"), Question("q-two"));
+        using var environment = new EnvironmentVariableScope(
+            LongMemEvalDataLoader.DatasetPathEnvVar, fixture.DatasetPath);
+        var client = new SequenceChatClient("agent one", "yes", "agent two", "", "");
+
+        var invocation = await CaptureConsoleAsync(() => Aef.NativeVerbIntegrationTests.WithCapture(false, () =>
+            BenchLongMemEvalCommand.RunAsync("subset", "memory", fixture.Root, client,
+                judgeMaxOutputTokens: 600, maxInconclusive: new JudgeInconclusiveLimit(0), captureRoleModels: true)));
+
+        Assert.Equal(ExitCodes.GateInconclusive, invocation.ExitCode);
+        Assert.Contains("NOT CLEAN", invocation.Output);
+        Assert.Contains("Overall accuracy:        n/a", invocation.Output);
+        var evidenceRoot = Path.Combine(fixture.Root, ".agenteval", "aef");
+        var directory = Path.GetDirectoryName(Assert.Single(Directory.GetFiles(evidenceRoot, "run.json", SearchOption.AllDirectories)))!;
+        using var summary = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "summary.json")));
+        var integrity = summary.RootElement.GetProperty("ext").GetProperty("agenteval.memoryJudgeIntegrity");
+        Assert.True(integrity.GetProperty("limitExceeded").GetBoolean());
+        Assert.Equal(1, integrity.GetProperty("inconclusiveByReason").GetProperty("Empty").GetInt32());
+        var roleModels = summary.RootElement.GetProperty("ext").GetProperty("agenteval.memoryRoleModels");
+        Assert.Equal("test-model", roleModels.GetProperty("answer").GetProperty("clientModelId").GetString());
+        Assert.Equal("longmemeval-cli-test", roleModels.GetProperty("judge").GetProperty("clientProvider").GetString());
+        var rows = File.ReadAllText(Path.Combine(directory, "results.ndjson"));
+        Assert.Contains("\"maxOutputTokens\":1200", rows);
+        Assert.DoesNotContain("agent one", rows);
+    }
+
+    [Theory]
+    [InlineData("longmemeval")]
+    [InlineData("typedmemeval")]
+    public void CommandTree_RecognizesJudgeVerdictOptIn(string family)
+    {
+        var parsed = CliCommandTree.Build().Root.Parse(["bench", family, "--capture-judge-verdict"]);
+
+        Assert.Empty(parsed.Errors);
+    }
+
+    [Fact]
+    public async Task RunAsync_VerdictCapture_WritesSafeCaseExtensionWithContentCaptureOff()
+    {
+        using var fixture = WorkspaceFixture.Create(Question("q-one"));
+        using var environment = new EnvironmentVariableScope(LongMemEvalDataLoader.DatasetPathEnvVar, fixture.DatasetPath);
+        var client = new SequenceChatClient("synthetic answer canary", "yes");
+        var invocation = await CaptureConsoleAsync(() => Aef.NativeVerbIntegrationTests.WithCapture(false, () =>
+            BenchLongMemEvalCommand.RunAsync("subset", "memory", fixture.Root, client, captureJudgeVerdict: true)));
+
+        Assert.Equal(ExitCodes.Success, invocation.ExitCode);
+        var root = Path.Combine(fixture.Root, ".agenteval", "aef");
+        var directory = Path.GetDirectoryName(Assert.Single(Directory.GetFiles(root, "run.json", SearchOption.AllDirectories)))!;
+        var row = Assert.Single(File.ReadAllLines(Path.Combine(directory, "results.ndjson")));
+        using var record = JsonDocument.Parse(row);
+        var verdict = record.RootElement.GetProperty("ext").GetProperty("agenteval.memoryJudgeVerdict");
+        Assert.Equal("LongMemEvalText", verdict.GetProperty("contract").GetString());
+        Assert.Equal("Parsed", verdict.GetProperty("state").GetString());
+        Assert.True(verdict.GetProperty("correct").GetBoolean());
+        Assert.DoesNotContain("synthetic answer canary", row);
+        Assert.Equal(AgentEval.Results.Integrity.AefOutcome.Intact,
+            AgentEval.Results.Integrity.AefRunVerifier.Verify(directory).Outcome);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

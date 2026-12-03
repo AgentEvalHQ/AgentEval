@@ -47,6 +47,10 @@ public class ExternalBenchmarkResult
     /// <summary>Completed questions without an explicit binary judge outcome.</summary>
     public int InconclusiveQuestions { get; init; }
 
+    /// <summary>Opt-in judge integrity summary. Exceeding its limit withholds headline accuracy.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BenchmarkJudgeIntegrity? JudgeIntegrity { get; init; }
+
     /// <summary>Questions that failed before reaching a judge outcome.</summary>
     public int AgentFailureQuestions { get; init; }
 
@@ -297,6 +301,14 @@ public class QuestionResult
 
     /// <summary>Bounded AgentEval-owned failure code.</summary>
     public string? SafeFailureCode { get; init; }
+
+    /// <summary>Judge client dispatches in call order when explicitly captured.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<JudgeDispatch>? JudgeDispatches { get; init; }
+
+    /// <summary>Terminal parser observation, when verdict capture is enabled and the judge ran.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BenchmarkJudgeVerdict? JudgeVerdict { get; init; }
 
     /// <summary>Judge's explanation.</summary>
     public string? JudgeExplanation { get; init; }

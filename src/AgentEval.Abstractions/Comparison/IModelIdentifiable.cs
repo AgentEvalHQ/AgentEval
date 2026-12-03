@@ -21,4 +21,7 @@ public interface IModelIdentifiable
     /// </summary>
     /// <example>"GPT-4o" or "GPT-4o Mini"</example>
     string ModelDisplayName { get; }
+
+    /// <summary>Provider identifier advertised by the adapter, when it is available.</summary>
+    string? ProviderName => null;
 }

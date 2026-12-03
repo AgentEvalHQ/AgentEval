@@ -77,11 +77,26 @@ One client plays both roles: the same model answers the questions and judges the
 `AZURE_OPENAI_JUDGE_*` override in the CLI reference is not read by this command. Programmatic
 callers can use any `IChatClient` for the judge and any `IEvaluableAgent` for the system under test.
 
+Use `--question-ids ID1 ID2` or `--question-ids-file questions.txt` to run a specific list in the supplied order. The file takes one case-sensitive ID per line. The entire selection is validated before benchmark calls. Library callers set `TypedMemEvalOptions.QuestionIds` and leave the sample cap and seed unset.
+
+Use `--capture-role-models` or `TypedMemEvalOptions.CaptureRoleModels` to record the model and provider advertised for each answer and judge client. A subject can supply available identity through `IModelIdentifiable`. Missing metadata stays absent.
+
 It prints the typed vector with every denominator — the run totals, the per-shape strata, coverage
 against the corpus's calibrated floor, and the attribution counts — plus the vertical's own extras
-(pair consistency, the distance curve, the three forgetting sub-counts). It gates on nothing: the
-family publishes no pass threshold, so the run exits `0` when it measured anything and `11` when it
-measured nothing, and its run summary is recorded as `WARN` (indeterminate) rather than PASS/FAIL.
+(pair consistency, the distance curve, the three forgetting sub-counts). The family publishes no
+pass threshold. By default it exits `0` when it measured anything and `11` when it measured
+nothing, and its run summary is recorded as `WARN` (indeterminate).
+
+`--judge-max-output-tokens` sets the fixed budget applied to each judge attempt and records dispatch
+diagnostics. `--max-inconclusive` accepts a count such as `2` or a percentage such as `5%` of
+selected applicable questions. Exceeding the limit reports **NOT CLEAN**, exits `11` and withholds
+aggregate accuracy. The observed outcome vector and reason counts remain available for diagnosis.
+The matching library options are `TypedMemEvalOptions.CaptureJudgeDispatches` and
+`MaxInconclusive`. See the [AEF diagnostics](aef-diagnostics.md).
+
+`--capture-judge-verdict` or `TypedMemEvalOptions.CaptureJudgeVerdict` records a versioned terminal
+verdict. Its closed fields cover the parsed outcome, applicable rubric details, and safe failure
+codes. Scores continue to use the existing TypedMemEval parser.
 
 The CLI writes a canonical manifest, summary, and `report-native.json`. The native report preserves
 questions, gold answers, agent responses, and the judge/evidence detail the options allow — treat it
