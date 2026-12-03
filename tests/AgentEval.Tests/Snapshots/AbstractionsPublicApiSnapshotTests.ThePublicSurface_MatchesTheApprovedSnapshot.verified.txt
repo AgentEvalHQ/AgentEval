@@ -81,6 +81,11 @@ interface AgentEval.Comparison.IAgentFactory
     AgentEval.Core.IEvaluableAgent CreateAgent()
     String ModelId { get; }
     String ModelName { get; }
+interface AgentEval.Comparison.IComparisonUncertaintyCalculator
+    AgentEval.Comparison.UncertaintyDifference BoundedMeanDifference(IReadOnlyList<Double> baseline, IReadOnlyList<Double> candidate, Double? minimum, Double? maximum)
+    AgentEval.Comparison.UncertaintyDifference PassRateDifference(Int32 baselinePassed, Int32 baselineTotal, Int32 candidatePassed, Int32 candidateTotal)
+    AgentEval.Comparison.UncertaintyEstimate BoundedMean(IReadOnlyList<Double> values, Double? minimum, Double? maximum)
+    AgentEval.Comparison.UncertaintyEstimate PassRate(Int32 passed, Int32 total)
 interface AgentEval.Comparison.IModelComparer
     Task<AgentEval.Comparison.ModelComparisonResult> CompareModelsAsync(IReadOnlyList<AgentEval.Comparison.IAgentFactory> factories, AgentEval.Models.TestCase testCase, AgentEval.Comparison.ModelComparisonOptions options = null, CancellationToken cancellationToken = default)
     Task<IReadOnlyList<AgentEval.Comparison.ModelComparisonResult>> CompareModelsAsync(IReadOnlyList<AgentEval.Comparison.IAgentFactory> factories, IReadOnlyList<AgentEval.Models.TestCase> testCases, AgentEval.Comparison.ModelComparisonOptions options = null, CancellationToken cancellationToken = default)
@@ -315,6 +320,34 @@ class AgentEval.Comparison.ToolUsageSummary : IEquatable<AgentEval.Comparison.To
     String ToolName { get; init; }
     Void Deconstruct(out String ToolName, out Int32 RunsWithTool, out Int32 RunsWithErrors, out Int32 TotalCalls, out AgentEval.Comparison.DistributionStatistics CallCountStats, out Double? CallRate, out Double? ErrorRate)
     ctor(String ToolName, Int32 RunsWithTool, Int32 RunsWithErrors, Int32 TotalCalls, AgentEval.Comparison.DistributionStatistics CallCountStats, Double? CallRate, Double? ErrorRate)
+sealed class AgentEval.Comparison.UncertaintyDifference : IEquatable<AgentEval.Comparison.UncertaintyDifference>
+    AgentEval.Comparison.ConfidenceInterval Interval { get; init; }
+    AgentEval.Comparison.UncertaintyDifference <Clone>$()
+    Boolean Equals(AgentEval.Comparison.UncertaintyDifference other)
+    Boolean Equals(Object obj)
+    Double? Value { get; init; }
+    Int32 BaselineN { get; init; }
+    Int32 CandidateN { get; init; }
+    Int32 GetHashCode()
+    String Method { get; init; }
+    String NotEstablishedReason { get; init; }
+    String Resolution { get; }
+    String ToString()
+    Void Deconstruct(out Double? Value, out Int32 BaselineN, out Int32 CandidateN, out AgentEval.Comparison.ConfidenceInterval Interval, out String Method, out String NotEstablishedReason)
+    ctor(Double? Value, Int32 BaselineN, Int32 CandidateN, AgentEval.Comparison.ConfidenceInterval Interval, String Method, String NotEstablishedReason)
+sealed class AgentEval.Comparison.UncertaintyEstimate : IEquatable<AgentEval.Comparison.UncertaintyEstimate>
+    AgentEval.Comparison.ConfidenceInterval Interval { get; init; }
+    AgentEval.Comparison.UncertaintyEstimate <Clone>$()
+    Boolean Equals(AgentEval.Comparison.UncertaintyEstimate other)
+    Boolean Equals(Object obj)
+    Double? Value { get; init; }
+    Int32 GetHashCode()
+    Int32 N { get; init; }
+    String Method { get; init; }
+    String NotEstablishedReason { get; init; }
+    String ToString()
+    Void Deconstruct(out Double? Value, out Int32 N, out AgentEval.Comparison.ConfidenceInterval Interval, out String Method, out String NotEstablishedReason)
+    ctor(Double? Value, Int32 N, AgentEval.Comparison.ConfidenceInterval Interval, String Method, String NotEstablishedReason)
 static class AgentEval.Core.AgentEvalLoggerExtensions
     static Void LogCritical(AgentEval.Core.IAgentEvalLogger logger, Exception exception, String message)
     static Void LogCritical(AgentEval.Core.IAgentEvalLogger logger, String message)

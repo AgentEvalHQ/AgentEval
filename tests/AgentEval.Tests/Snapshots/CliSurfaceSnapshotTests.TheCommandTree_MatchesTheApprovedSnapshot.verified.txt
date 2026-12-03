@@ -558,6 +558,7 @@ command agenteval
             option --catalogue String [1..1]
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
+            option --comparable-subset Boolean [0..1] default=false
             option --cursor String [1..1]
             option --expect-baseline-run String [1..1]
             option --expect-candidate-run String [1..1]
@@ -578,6 +579,7 @@ command agenteval
             option --source-id String[] [1..100000]
             option --strict Boolean [0..1] default=false
             option --subject String [1..1]
+            option --trade-off Boolean [0..1] default=false
             option --version String [1..1]
         command checkpoints
             option --arguments-file String [1..1]
@@ -585,6 +587,7 @@ command agenteval
             option --catalogue String [1..1]
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
+            option --comparable-subset Boolean [0..1] default=false
             option --cursor String [1..1]
             option --expect-baseline-run String [1..1]
             option --expect-candidate-run String [1..1]
@@ -605,6 +608,7 @@ command agenteval
             option --source-id String[] [1..100000]
             option --strict Boolean [0..1] default=false
             option --subject String [1..1]
+            option --trade-off Boolean [0..1] default=false
             option --version String [1..1]
         command compare
             option --arguments-file String [1..1]
@@ -612,6 +616,7 @@ command agenteval
             option --catalogue String [1..1]
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
+            option --comparable-subset Boolean [0..1] default=false
             option --cursor String [1..1]
             option --expect-baseline-run String [1..1]
             option --expect-candidate-run String [1..1]
@@ -632,6 +637,7 @@ command agenteval
             option --source-id String[] [1..100000]
             option --strict Boolean [0..1] default=false
             option --subject String [1..1]
+            option --trade-off Boolean [0..1] default=false
             option --version String [1..1]
         command fields
             option --arguments-file String [1..1]
@@ -639,6 +645,7 @@ command agenteval
             option --catalogue String [1..1]
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
+            option --comparable-subset Boolean [0..1] default=false
             option --cursor String [1..1]
             option --expect-baseline-run String [1..1]
             option --expect-candidate-run String [1..1]
@@ -659,6 +666,7 @@ command agenteval
             option --source-id String[] [1..100000]
             option --strict Boolean [0..1] default=false
             option --subject String [1..1]
+            option --trade-off Boolean [0..1] default=false
             option --version String [1..1]
         command lineage
             option --arguments-file String [1..1]
@@ -666,6 +674,7 @@ command agenteval
             option --catalogue String [1..1]
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
+            option --comparable-subset Boolean [0..1] default=false
             option --cursor String [1..1]
             option --expect-baseline-run String [1..1]
             option --expect-candidate-run String [1..1]
@@ -686,6 +695,7 @@ command agenteval
             option --source-id String[] [1..100000]
             option --strict Boolean [0..1] default=false
             option --subject String [1..1]
+            option --trade-off Boolean [0..1] default=false
             option --version String [1..1]
         command metrics
             option --arguments-file String [1..1]
@@ -693,6 +703,7 @@ command agenteval
             option --catalogue String [1..1]
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
+            option --comparable-subset Boolean [0..1] default=false
             option --cursor String [1..1]
             option --expect-baseline-run String [1..1]
             option --expect-candidate-run String [1..1]
@@ -713,6 +724,7 @@ command agenteval
             option --source-id String[] [1..100000]
             option --strict Boolean [0..1] default=false
             option --subject String [1..1]
+            option --trade-off Boolean [0..1] default=false
             option --version String [1..1]
         command requirements
             option --arguments-file String [1..1]
@@ -720,6 +732,7 @@ command agenteval
             option --catalogue String [1..1]
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
+            option --comparable-subset Boolean [0..1] default=false
             option --cursor String [1..1]
             option --expect-baseline-run String [1..1]
             option --expect-candidate-run String [1..1]
@@ -740,6 +753,7 @@ command agenteval
             option --source-id String[] [1..100000]
             option --strict Boolean [0..1] default=false
             option --subject String [1..1]
+            option --trade-off Boolean [0..1] default=false
             option --version String [1..1]
         command result
             option --arguments-file String [1..1]
@@ -747,6 +761,7 @@ command agenteval
             option --catalogue String [1..1]
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
+            option --comparable-subset Boolean [0..1] default=false
             option --cursor String [1..1]
             option --expect-baseline-run String [1..1]
             option --expect-candidate-run String [1..1]
@@ -767,6 +782,7 @@ command agenteval
             option --source-id String[] [1..100000]
             option --strict Boolean [0..1] default=false
             option --subject String [1..1]
+            option --trade-off Boolean [0..1] default=false
             option --version String [1..1]
         command results
             option --arguments-file String [1..1]
@@ -774,6 +790,7 @@ command agenteval
             option --catalogue String [1..1]
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
+            option --comparable-subset Boolean [0..1] default=false
             option --cursor String [1..1]
             option --expect-baseline-run String [1..1]
             option --expect-candidate-run String [1..1]
@@ -794,6 +811,7 @@ command agenteval
             option --source-id String[] [1..100000]
             option --strict Boolean [0..1] default=false
             option --subject String [1..1]
+            option --trade-off Boolean [0..1] default=false
             option --version String [1..1]
         command sources
             option --arguments-file String [1..1]
@@ -801,6 +819,7 @@ command agenteval
             option --catalogue String [1..1]
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
+            option --comparable-subset Boolean [0..1] default=false
             option --cursor String [1..1]
             option --expect-baseline-run String [1..1]
             option --expect-candidate-run String [1..1]
@@ -821,6 +840,7 @@ command agenteval
             option --source-id String[] [1..100000]
             option --strict Boolean [0..1] default=false
             option --subject String [1..1]
+            option --trade-off Boolean [0..1] default=false
             option --version String [1..1]
         command spans
             option --arguments-file String [1..1]
@@ -828,6 +848,7 @@ command agenteval
             option --catalogue String [1..1]
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
+            option --comparable-subset Boolean [0..1] default=false
             option --cursor String [1..1]
             option --expect-baseline-run String [1..1]
             option --expect-candidate-run String [1..1]
@@ -848,6 +869,7 @@ command agenteval
             option --source-id String[] [1..100000]
             option --strict Boolean [0..1] default=false
             option --subject String [1..1]
+            option --trade-off Boolean [0..1] default=false
             option --version String [1..1]
         command suite
             option --arguments-file String [1..1]
@@ -855,6 +877,7 @@ command agenteval
             option --catalogue String [1..1]
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
+            option --comparable-subset Boolean [0..1] default=false
             option --cursor String [1..1]
             option --expect-baseline-run String [1..1]
             option --expect-candidate-run String [1..1]
@@ -875,6 +898,7 @@ command agenteval
             option --source-id String[] [1..100000]
             option --strict Boolean [0..1] default=false
             option --subject String [1..1]
+            option --trade-off Boolean [0..1] default=false
             option --version String [1..1]
         command trace
             option --arguments-file String [1..1]
@@ -882,6 +906,7 @@ command agenteval
             option --catalogue String [1..1]
             option --checkpoint-config String[] [1..100000]
             option --checkpoint-id String [1..1]
+            option --comparable-subset Boolean [0..1] default=false
             option --cursor String [1..1]
             option --expect-baseline-run String [1..1]
             option --expect-candidate-run String [1..1]
@@ -902,6 +927,7 @@ command agenteval
             option --source-id String[] [1..100000]
             option --strict Boolean [0..1] default=false
             option --subject String [1..1]
+            option --trade-off Boolean [0..1] default=false
             option --version String [1..1]
     command gatekeeper
         command calibrate

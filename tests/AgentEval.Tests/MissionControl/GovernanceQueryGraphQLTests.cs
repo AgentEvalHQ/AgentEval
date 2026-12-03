@@ -34,7 +34,7 @@ public sealed partial class SuiteQueryGraphQLTests
     private static string GovernanceQuery(string id, string at = "2026-10-01T11:00:00Z") => $$"""
         { governanceStatus(subjectRef:"agent:query",subjectVersion:"1",sourceIds:["{{id}}"],at:"{{at}}") {
           state code data { catalogueDigest policyDigest at subject { ref version } selectedRunHashes
-            evidence { runId runHash overlayDigest }
+            evidence { runId runHash overlayDigest overlayView }
             requirements { id baseStatus effectiveStatus status diagnostics
               observations { runHash resultId lane metric path sealedState effectiveState overrideEvent value endedAt }
               waivers { runHash requirement event identity assurance expires active authorized }
