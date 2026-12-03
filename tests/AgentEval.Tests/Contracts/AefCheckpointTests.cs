@@ -184,10 +184,19 @@ public class AefCheckpointTests
     }
 
     [Theory]
+    [InlineData("PT30S", 30)]
+    [InlineData("P1DT2H3M4S", 93_784)]
+    public void FreshnessAndTimeout_AcceptWholeSeconds(string text, long seconds)
+    {
+        Assert.Equal(seconds, CheckpointDecision.DurationSeconds(text));
+        Assert.Equal(seconds, AgentEval.Results.Runner.RunnerEventStream.TimeoutSeconds(text));
+    }
+
+    [Theory]
     [InlineData("P")]
     [InlineData("PT")]
     [InlineData("P1DT")]       // a T with no part after it
-    [InlineData("PT30S")]      // no seconds
+    [InlineData("PT0.5S")]     // fractional seconds
     [InlineData("P1W")]
     [InlineData("P2W")]
     [InlineData("PT1M1H")]     // hours before minutes

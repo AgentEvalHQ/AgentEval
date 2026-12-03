@@ -170,7 +170,7 @@ public sealed partial class SuiteQueryGraphQLTests : IDisposable
         const string at = "2026-10-14T00:00:00.123456789Z";
         var query = $$"""
             { evidenceResultDetail(sourceId:"{{id}}",resultId:"{{resultId}}",at:"{{at}}") { state code data {
-              sourceId indexInstanceId indexGeneration runHash snapshotDigest policyDigest at resultId sealedJson sealedState effectiveState
+              sourceId indexInstanceId indexGeneration runHash snapshotDigest policyDigest overlayView at resultId sealedJson sealedState effectiveState
               overrideEvent unsealedEvents reviews { target status event } assurance { event shown }
               decisions { line event kind target at identity assurance state reason current } } } }
             """;
@@ -317,6 +317,11 @@ public sealed partial class SuiteQueryGraphQLTests : IDisposable
         var direct = factory.Services.GetRequiredService<IResultDetailQueryService>().Result(source, result, AefTime.Parse(at));
         Assert.Equal(QueryState.Available, direct.State);
         var expected = JsonSerializer.SerializeToNode(direct.Data!.Result, new JsonSerializerOptions(JsonSerializerDefaults.Web))!.AsObject();
+        // This transport exposes result state and provenance. The evidence content queries cover the recorded payloads.
+        expected.Remove("content");
+        expected.Remove("omittedContentItems");
+        expected.Remove("reasoning");
+        expected.Remove("toolSequence");
         expected["sourceId"] = direct.Data.SourceId; expected["indexInstanceId"] = direct.Data.IndexInstanceId;
         expected["indexGeneration"] = direct.Data.IndexGeneration.ToString(CultureInfo.InvariantCulture);
         Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(transported.GetRawText())), "All sealed/effective detail and provenance must match the direct service.");

@@ -120,6 +120,8 @@ internal static class NothingMeasuredCensusRows
             B3Nothing, B3Twin));
         rows.Add(new("B-4", typeof(RunComparison), "no scenario measured on either side", "mean delta null, all listed",
             B4Nothing, B4Twin, B4Partly));
+        rows.Add(new("B-4a", typeof(ComparisonUncertaintyCalculator), "no recorded trials or scores",
+            "no estimate or interval", B4aNothing, B4aTwin));
         rows.Add(new("B-5", typeof(GoldenTraceComparer), "a case with no verdict on either side",
             "NotMeasured, not a regression", B5Nothing, B5Twin));
         rows.Add(new("B-6", typeof(AgentEval.Cli.Commands.StochasticReport), "every run of the test errored",
@@ -797,6 +799,30 @@ internal static class NothingMeasuredCensusRows
             [Scenario("s1", 0.9, measured: true), Scenario("s2", 0, measured: false)]);
         var alone = RunComparison.Of([Scenario("s1", 0.8, measured: true)], [Scenario("s1", 0.9, measured: true)]);
         return Task.FromResult<(double?, double?)>((mixed.MeanScoreDelta, alone.MeanScoreDelta));
+    }
+
+    private static Task B4aNothing()
+    {
+        var calculator = new ComparisonUncertaintyCalculator();
+        var rate = calculator.PassRate(0, 0);
+        var difference = calculator.BoundedMeanDifference([], [], 0, 1);
+        NoReading.Number(rate.Value, "B-4a pass rate");
+        NoReading.Number(difference.Value, "B-4a score difference");
+        Assert.Null(rate.Interval);
+        Assert.Null(difference.Interval);
+        return Task.CompletedTask;
+    }
+
+    private static Task B4aTwin()
+    {
+        var calculator = new ComparisonUncertaintyCalculator();
+        var rate = calculator.PassRate(1, 2);
+        var difference = calculator.BoundedMeanDifference([0.2, 0.4], [0.6, 0.8], 0, 1);
+        Assert.Equal(0.5, rate.Value);
+        Assert.Equal(0.4, difference.Value!.Value, 8);
+        Assert.NotNull(rate.Interval);
+        Assert.NotNull(difference.Interval);
+        return Task.CompletedTask;
     }
 
     // ── B-5: golden traces ───────────────────────────────────────────────────

@@ -177,6 +177,7 @@ OBJECT EvidenceResultDetailView {
   effectiveState: String!
   indexGeneration: String!
   indexInstanceId: String!
+  overlayView: String!
   overrideEvent: String
   policyDigest: String!
   resultId: String!
@@ -278,6 +279,7 @@ ENUM QueryState {
 
 OBJECT RequirementEvidenceIdentity {
   overlayDigest: String!
+  overlayView: String!
   runHash: String!
   runId: String!
 }
@@ -372,6 +374,9 @@ OBJECT SuiteIdentityView {
   runStatus: String!
   scope: String!
   sourceId: String!
+  subjectKind: String
+  subjectRef: String
+  subjectVersion: String
   suiteRef: String
   suiteVersion: String
 }
