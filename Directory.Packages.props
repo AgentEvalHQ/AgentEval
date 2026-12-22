@@ -119,6 +119,7 @@
          so the pin now follows MAF's floor; it is kept so the transitive version cannot fall back below the fix. -->
     <PackageVersion Include="OpenTelemetry.Api" Version="1.18.0" />
     <PackageVersion Include="System.CommandLine" Version="2.0.3" />
+    <PackageVersion Include="System.Text.Json" Version="10.0.16" />
     <PackageVersion Include="YamlDotNet" Version="16.3.0" />
     <!-- Abstractions packages target netstandard2.0/net8.0 — safe for net8/9/10 TFMs.
          10.0.3 required transitively by Azure.Identity 1.18.0; raised further to 10.0.8 — the floor
