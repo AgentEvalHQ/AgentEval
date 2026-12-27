@@ -134,6 +134,45 @@ because renderers read one or the other and a reason nobody displays is a reason
 A measured `0.0` fail and an undecidable result have the **same** value and the **same** `Passed`.
 Only the census bucket separates them. Getting that wrong is how an absence becomes a measurement.
 
+### Verify the effect, not just the tool result
+
+A successful tool call can be a no-op, and a failed call can leave a partial change. When the
+question is whether a resource actually changed, record the before and after state through a
+separate read of that resource, not through the tool's return value. Keep the tool trace and the
+state observation as separate facts. For a synthetic counter, for example:
+
+```csharp
+record CounterReadback(int? Before, int? After);
+
+sealed class ExpectedCounterChangeEval(int expectedDelta)
+    : AtomicCodeEval("counter-change", "Observed counter change", "state", "1.0")
+{
+    protected override EvalResult Evaluate(EvalInput input)
+    {
+        if (input.Metadata is null ||
+            !input.Metadata.TryGetValue("counter-readback", out var data) ||
+            data is not CounterReadback { Before: int before, After: int after })
+            return NotApplicable("before or after state was not observed");
+
+        bool passed = (long)after - before == expectedDelta;
+        return Build(passed ? 1 : 0, passed, passed ? "none" : "high");
+    }
+}
+```
+
+Register this eval with `AddEval(new ExpectedCounterChangeEval(1),
+ChanceFloor.NotDerivable("scripted state invariant; no random draw model"))` for a case expected to
+increment the counter exactly once. Choose the expected change from the case definition before
+running the subject; do not derive it from a reported success. Pass the independently read integer
+values (or `null` when the read was unavailable) as a `CounterReadback` in
+`EvalInput.Metadata["counter-readback"]`. Use `ToolCalls = null` if this run had no complete tool
+recorder, even when the counter read succeeded.
+
+An unchanged observed counter is a measured failure for an expected increment, but a measured
+pass for an expected zero change. Either missing observation is `NotApplicable`. Even matching
+before and after values do not prove that no transient effects occurred or identify who made a
+change: isolate the synthetic resource and define exactly which effect is being measured.
+
 ---
 
 ## What `compare` reads
